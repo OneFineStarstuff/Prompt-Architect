@@ -1,0 +1,323 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gien-governance.org/schemas/governance-glossary-v4.0.json",
+  "schemaVersion": "4.0.2-SGR-028",
+  "title": "GIEN Centralized Regulatory & Cryptographic Governance Glossary Schema",
+  "description": "Centralized machine-readable dictionary of international statutory acronyms, treaty frameworks, systemic risk indices, and cryptographic primitives across the GIEN Phase VI-δ planetary governance mesh.",
+  "terms": [
+    {
+      "id": "dora",
+      "acronym": "DORA",
+      "aliases": ["DORA", "EU DORA", "DORA Art. 9"],
+      "fullName": "Digital Operational Resilience Act (Regulation (EU) 2022/2554)",
+      "jurisdiction": "European Union (ESAs: EBA, ESMA, EIOPA)",
+      "category": "CYBER_RESILIENCE",
+      "oscalMapping": "oscal-cd04-dora-art9",
+      "controlDomain": "CD-04 / CD-08",
+      "definition": "Binding EU regulation establishing uniform ICT risk-management, major ICT-related incident reporting, digital operational resilience testing, and third-party concentration oversight for financial entities.",
+      "gienEnforcement": "Enforced via RTEE hardware enclave attestation (CD-04) and Digital Twin Panels 13–15 stress testing; active remediation GIEN-ZTAI-02 at 89.0% socket saturation."
+    },
+    {
+      "id": "nis2",
+      "acronym": "NIS2",
+      "aliases": ["NIS2", "Directive (EU) 2022/2555"],
+      "fullName": "Network and Information Security Directive 2 (Directive (EU) 2022/2555)",
+      "jurisdiction": "European Union (ENISA & Member State CSIRTs)",
+      "category": "CYBER_RESILIENCE",
+      "oscalMapping": "oscal-cd06-nis2-art21",
+      "controlDomain": "CD-04 / CD-06",
+      "definition": "EU-wide cybersecurity legislation mandating supply-chain cryptographic provenance, vulnerability disclosure, zero-trust network segmentation, and 24-hour early-warning incident reporting.",
+      "gienEnforcement": "Enforced via SLSA Level-4 GitOps admission gates (CD-06), Tetragon eBPF runtime sandboxing, and FIPS 203 ML-KEM-1024 mTLS."
+    },
+    {
+      "id": "eu-ai-act",
+      "acronym": "EU AI Act",
+      "aliases": ["EU AI Act", "Annex IV", "GPAI", "EU AI Act Annex IV"],
+      "fullName": "European Union Artificial Intelligence Act (Regulation (EU) 2024/1689)",
+      "jurisdiction": "European Union (European AI Office)",
+      "category": "AI_GOVERNANCE",
+      "oscalMapping": "oscal-cd01-euai-annex4",
+      "controlDomain": "CD-01 / CD-09 / CD-10",
+      "definition": "Comprehensive risk-based statutory framework governing high-risk AI systems and General-Purpose AI (GPAI) models with systemic risk (>10^25 FLOPs), mandating Annex IV technical documentation and Article 14 human oversight.",
+      "gienEnforcement": "Continuous Annex IV dossier synthesis via OSCAL 1.1.2 (CD-09) and hardware FIDO2 Level-3 kill-switch actuation in 8.4 ms (CD-10)."
+    },
+    {
+      "id": "sr-11-7",
+      "acronym": "SR 11-7",
+      "aliases": ["SR 11-7", "Fed SR 11-7", "OCC 2011-12"],
+      "fullName": "Federal Reserve & OCC Supervisory Guidance on Model Risk Management (SR 11-7)",
+      "jurisdiction": "United States (Federal Reserve Board & OCC)",
+      "category": "FINANCIAL_PRUDENTIAL",
+      "oscalMapping": "oscal-cd02-sr11-7",
+      "controlDomain": "CD-02 / CD-03",
+      "definition": "Foundational U.S. banking supervisory standard requiring rigorous model development, independent validation, ongoing outcomes analysis, and governance of quantitative and AI/ML models.",
+      "gienEnforcement": "Continuous independent validation via Halo2-KZG zkML proofs (CD-03) and StaR-MoE routing entropy bounds (CD-02)."
+    },
+    {
+      "id": "sr-26-2",
+      "acronym": "SR 26-2",
+      "aliases": ["SR 26-2", "Fed SR 26-2"],
+      "fullName": "Federal Reserve Supervisory Letter SR 26-2 on Autonomous Multi-Agent Systemic Contagion",
+      "jurisdiction": "United States (Federal Reserve FSOC)",
+      "category": "FINANCIAL_PRUDENTIAL",
+      "oscalMapping": "oscal-cd07-sr26-2",
+      "controlDomain": "CD-07 / CD-08",
+      "definition": "2026 macro-prudential supervisory directive establishing mandatory eigen-centrality ceilings (S_sys < 0.15) and sub-second circuit breakers for autonomous financial AI agents.",
+      "gienEnforcement": "Monitored at 100Hz via S_sys (0.0412) and Digital Twin Panel 13 liquidity cascade simulations (CD-08)."
+    },
+    {
+      "id": "basel-iii-iv",
+      "acronym": "Basel III/IV",
+      "aliases": ["Basel III/IV", "Basel IV", "BCBS", "Basel III"],
+      "fullName": "Basel Committee on Banking Supervision (BCBS) Basel III/IV Operational & Model Risk Accords",
+      "jurisdiction": "International (Bank for International Settlements — BIS)",
+      "category": "FINANCIAL_PRUDENTIAL",
+      "oscalMapping": "oscal-cd08-basel4",
+      "controlDomain": "CD-08 / CD-09",
+      "definition": "Global prudential regulatory standards governing G-SIFI capital adequacy, Liquidity Coverage Ratios (LCR >= 100%), and operational risk resilience under extreme tail-risk scenarios.",
+      "gienEnforcement": "Verified via Digital Twin Panel 13 across 1,420 G-SIFI liquidity nodes with minimum LCR of 121.4%."
+    },
+    {
+      "id": "nist-ai-rmf",
+      "acronym": "NIST AI RMF 1.0",
+      "aliases": ["NIST AI RMF 1.0", "NIST AI RMF", "AI 600-1", "NIST AI 600-1"],
+      "fullName": "NIST Artificial Intelligence Risk Management Framework 1.0 & Generative AI Profile (NIST AI 600-1)",
+      "jurisdiction": "United States (National Institute of Standards and Technology)",
+      "category": "AI_GOVERNANCE",
+      "oscalMapping": "oscal-cd07-nist-airmf",
+      "controlDomain": "CD-01 / CD-07 / CD-09",
+      "definition": "Structured lifecycle framework organizing AI trustworthiness across Govern, Map, Measure, and Manage functions, extended by NIST AI 600-1 for Generative AI confabulation and value-drift containment.",
+      "gienEnforcement": "Automated via Wasserstein-1 semantic drift clamping (Δ_drift = 1.84% < 5.0%) in CD-07."
+    },
+    {
+      "id": "iso-42001",
+      "acronym": "ISO/IEC 42001",
+      "aliases": ["ISO/IEC 42001", "ISO 42001", "AIMS"],
+      "fullName": "ISO/IEC 42001:2023 Artificial Intelligence Management System (AIMS)",
+      "jurisdiction": "International (ISO / IEC JTC 1/SC 42)",
+      "category": "AI_GOVERNANCE",
+      "oscalMapping": "oscal-cd09-iso42001",
+      "controlDomain": "CD-06 / CD-09",
+      "definition": "Certifiable international management system standard specifying requirements for establishing, implementing, maintaining, and continually improving an Artificial Intelligence Management System.",
+      "gienEnforcement": "Audited continuously via OSCAL 1.1.2 Assessment Results (SAR) with Δ_OSCAL = 0.0042."
+    },
+    {
+      "id": "sec-17a-4",
+      "acronym": "SEC Rule 17a-4",
+      "aliases": ["SEC Rule 17a-4", "SEC 17a-4", "WORM"],
+      "fullName": "U.S. SEC Rule 17a-4(f) Electronic Recordkeeping & WORM Audit-Trail Requirement",
+      "jurisdiction": "United States (Securities and Exchange Commission)",
+      "category": "FINANCIAL_PRUDENTIAL",
+      "oscalMapping": "oscal-cd05-sec17a4",
+      "controlDomain": "CD-05",
+      "definition": "Federal securities rule mandating that broker-dealers and algorithmic trading systems preserve records in a non-rewriteable, non-erasable Write-Once-Read-Many (WORM) format.",
+      "gienEnforcement": "Enforced via the CD-05 Post-Quantum Merkle-DAG WORM Ledger anchored every 1,000 ms with dual FIPS 204/205 signatures."
+    },
+    {
+      "id": "gdpr",
+      "acronym": "GDPR",
+      "aliases": ["GDPR", "GDPR Art. 22", "DPIA"],
+      "fullName": "General Data Protection Regulation (EU) 2016/679 (Articles 22 & 35)",
+      "jurisdiction": "European Union (European Data Protection Board)",
+      "category": "AI_GOVERNANCE",
+      "oscalMapping": "oscal-cd03-gdpr-art22",
+      "controlDomain": "CD-03 / CD-09",
+      "definition": "EU data privacy law guaranteeing the right not to be subject to solely automated profiling decisions without meaningful human intervention and explainability (Article 22) and mandatory DPIAs (Article 35).",
+      "gienEnforcement": "Zero-knowledge fairness & explainability proofs (zk-Fairness demographic parity delta = 0.0038) generated per inference batch in CD-03."
+    },
+    {
+      "id": "oscal",
+      "acronym": "OSCAL 1.1.2",
+      "aliases": ["OSCAL 1.1.2", "OSCAL", "Δ_OSCAL"],
+      "fullName": "NIST Open Security Controls Assessment Language (OSCAL v1.1.2)",
+      "jurisdiction": "United States / International (NIST)",
+      "category": "CYBER_RESILIENCE",
+      "oscalMapping": "oscal-cd09-ssp-core",
+      "controlDomain": "CD-09",
+      "definition": "Standardized machine-readable XML/JSON/YAML schemas for expressing System Security Plans (SSP), Component Definitions, Assessment Plans (SAP), and Assessment Results (SAR).",
+      "gienEnforcement": "Synchronizes 549 controls across 20 regulatory frameworks with policy drift Δ_OSCAL = 0.0042."
+    },
+    {
+      "id": "opa-rego",
+      "acronym": "OPA-Rego",
+      "aliases": ["OPA-Rego", "OPA"],
+      "fullName": "Open Policy Agent (OPA) Declarative Rego Policy-as-Code Engine",
+      "jurisdiction": "Cloud Native Computing Foundation (CNCF) / GIEN Mesh",
+      "category": "CYBER_RESILIENCE",
+      "oscalMapping": "oscal-cd06-opa-rego",
+      "controlDomain": "CD-06 / CD-09",
+      "definition": "High-assurance declarative policy language used to evaluate real-time admission control, RTEE enclave attestation quotes, and statutory compliance predicates before workload execution.",
+      "gienEnforcement": "Evaluates every Kubernetes GitOps deployment and speculative decoding policy gate in < 1.2 ms."
+    },
+    {
+      "id": "cfe-1-0",
+      "acronym": "CFE-1.0",
+      "aliases": ["CFE-1.0", "CI-001", "CI-014"],
+      "fullName": "Constitutional Foundational Engine v1.0 (Treaty Invariant Specification)",
+      "jurisdiction": "Planetary & Multiversal Treaty Architecture (GIEN)",
+      "category": "TREATY_CONSTITUTIONAL",
+      "oscalMapping": "oscal-cd10-cfe1",
+      "controlDomain": "CD-10",
+      "definition": "Formal constitutional specification comprising 24 non-derogable safety invariants (CI-001 through CI-024) verified via TLA+ and Apalache symbolic model checking across 1.42x10^11 states.",
+      "gienEnforcement": "Enforces p(doom)_kernel = 0.0000 and 8.4 ms hardware FIDO2 Level-3 kill-switch actuation."
+    },
+    {
+      "id": "sgr-028",
+      "acronym": "SGR-028",
+      "aliases": ["SGR-028", "Protocol SGR-028"],
+      "fullName": "Supervisory Governance Reporting Protocol SGR-028",
+      "jurisdiction": "Global Supervisory College & ICGC/GASO",
+      "category": "TREATY_CONSTITUTIONAL",
+      "oscalMapping": "oscal-cd05-sgr028",
+      "controlDomain": "CD-05 / CD-10",
+      "definition": "Cryptographic telemetry transmission and multi-party ratification protocol delivering daily 24-hour Merkle-DAG state roots and zk-SNARK compliance proofs to global central banks and AI safety institutes.",
+      "gienEnforcement": "Anchors daily filing SGR-028-CFE-2026-07-001 with 3-of-5 threshold ML-DSA-65 ratification."
+    },
+    {
+      "id": "ml-dsa-65",
+      "acronym": "ML-DSA-65",
+      "aliases": ["ML-DSA-65", "FIPS 204", "NIST FIPS 204", "SLH-DSA", "FIPS 203"],
+      "fullName": "Module-Lattice-Based Digital Signature Standard (NIST FIPS 204 / CRYSTALS-Dilithium)",
+      "jurisdiction": "United States / International (NIST PQC Standard)",
+      "category": "CRYPTO_PRIMITIVE",
+      "oscalMapping": "oscal-cd05-fips204",
+      "controlDomain": "CD-05",
+      "definition": "NIST Security Category 3 post-quantum digital signature scheme resistant to Shor's and Grover's quantum algorithms, paired with stateless hash-based SLH-DSA (FIPS 205) for WORM ledger sealing.",
+      "gienEnforcement": "Signs every GIEN audit log record, RTEE quote, and supervisory observation in < 1.1 ms."
+    },
+    {
+      "id": "gien-ztai-02",
+      "acronym": "GIEN-ZTAI-02",
+      "aliases": ["GIEN-ZTAI-02"],
+      "fullName": "Advisory GIEN-ZTAI-02: Speculative Decoding KV-Cache Timing Side-Channel",
+      "jurisdiction": "GIEN Security Operations & EU DORA Art. 9",
+      "category": "CYBER_RESILIENCE",
+      "oscalMapping": "oscal-cd04-ztai02",
+      "controlDomain": "CD-04",
+      "definition": "Localized hardware cache-timing vulnerability affecting speculative decoding token buffers on shared PCIe 5.0 enclave buses; mitigated via constant-time memory masking microcode v3.14.2-snp.",
+      "gienEnforcement": "89.0% socket saturation complete (16,856 / 18,940 RTEE enclaves); speculative pre-fetching disabled via OPA-Rego on remaining 11% backup nodes."
+    },
+    {
+      "id": "rtee",
+      "acronym": "RTEE",
+      "aliases": ["RTEE", "vTPM", "AMD SEV-SNP", "Intel TDX"],
+      "fullName": "Root-of-Trust Execution Environment & Virtual Trusted Platform Module (RTEE / vTPM)",
+      "jurisdiction": "Confidential Computing Consortium & GIEN CD-04",
+      "category": "CRYPTO_PRIMITIVE",
+      "oscalMapping": "oscal-cd04-rtee-vtpm",
+      "controlDomain": "CD-04",
+      "definition": "Hardware-enforced confidential computing enclaves (AMD SEV-SNP, Intel TDX, NVIDIA H100 CC) providing encrypted memory isolation and cryptographic PCR-17/18 remote attestation quotes.",
+      "gienEnforcement": "99.989% attestation density across 18,940 enclaves with Firestore real-time latency watchdog (< 25.0 ms)."
+    },
+    {
+      "id": "s-sys",
+      "acronym": "S_sys",
+      "aliases": ["S_sys", "G-SRI", "C-SRI", "p(doom)"],
+      "fullName": "Aggregate Systemic Risk Index (S_sys) & Macro-Prudential Telemetry Suite",
+      "jurisdiction": "GIEN Supervisory Telemetry (CD-02 / CD-07 / CD-08)",
+      "category": "FINANCIAL_PRUDENTIAL",
+      "oscalMapping": "oscal-cd08-ssys",
+      "controlDomain": "CD-02 / CD-07 / CD-08",
+      "definition": "Spectral radius (λ_max) of the cross-institutional Jacobian coupling matrix across 1,420 G-SIFIs and 18,940 autonomous agent enclaves, bounded below the statutory 0.1500 circuit-breaker threshold.",
+      "gienEnforcement": "Currently nominal at S_sys = 0.0412 (24h peak 0.0680) with 100Hz real-time watchdog polling."
+    }
+  ],
+  "systemicRiskThresholds": {
+    "s_sys": {
+      "symbol": "S_sys",
+      "statutoryCeiling": 0.15,
+      "warningCeiling": 0.117,
+      "oscalMapping": "oscal-cd08-ssys",
+      "statutoryAuthority": "Fed SR 26-2 / Basel IV ICAAP / Protocol SGR-028",
+      "containmentProtocol": "Engage sub-second autonomous liquidity circuit-breaker across 1,420 G-SIFIs and throttle cross-agent Jacobian coupling."
+    },
+    "g_sri": {
+      "symbol": "G-SRI",
+      "statutoryCeiling": 0.1,
+      "warningCeiling": 0.078,
+      "oscalMapping": "oscal-cd08-gsri",
+      "statutoryAuthority": "FSB Systemic AI Guidelines / BCBS 239",
+      "containmentProtocol": "Activate cross-market liquidity buffer and isolate high-centrality counterparty routing."
+    },
+    "c_sri": {
+      "symbol": "C-SRI",
+      "statutoryCeiling": 0.1,
+      "warningCeiling": 0.078,
+      "oscalMapping": "oscal-cd04-csri",
+      "statutoryAuthority": "EU DORA Art. 9 / NIS2 Directive",
+      "containmentProtocol": "Enforce strict zero-trust micro-segmentation and disable speculative KV-cache pre-fetching."
+    },
+    "cgr_i": {
+      "symbol": "CGR-I",
+      "statutoryCeiling": 0.25,
+      "warningCeiling": 0.195,
+      "oscalMapping": "oscal-cd01-cgri",
+      "statutoryAuthority": "EU DORA Art. 28 Third-Party Concentration",
+      "containmentProtocol": "Rebalance compute workload across heterogeneous sovereign RTEE clusters."
+    },
+    "ccr_i": {
+      "symbol": "CCR-I",
+      "statutoryCeiling": 0.2,
+      "warningCeiling": 0.156,
+      "oscalMapping": "oscal-cd08-ccri",
+      "statutoryAuthority": "Basel III/IV Counterparty Credit Risk",
+      "containmentProtocol": "Increase dynamic margin collateral requirements on correlated algorithmic clearing nodes."
+    },
+    "g_sri_vii": {
+      "symbol": "G-SRI-VII",
+      "statutoryCeiling": 0.05,
+      "warningCeiling": 0.039,
+      "oscalMapping": "oscal-cd10-gsri7",
+      "statutoryAuthority": "GIEN Phase VII Inter-Planetary Treaty Draft",
+      "containmentProtocol": "Lock asynchronous delay-tolerant consensus epochs to deterministic verification."
+    },
+    "a_sri": {
+      "symbol": "A-SRI",
+      "statutoryCeiling": 0.08,
+      "warningCeiling": 0.0624,
+      "oscalMapping": "oscal-cd07-asri",
+      "statutoryAuthority": "EU AI Act Art. 14 / Fed SR 26-2",
+      "containmentProtocol": "Clamp multi-agent swarm action space and require human-in-the-loop dual-key authorization."
+    },
+    "p_sri": {
+      "symbol": "P-SRI",
+      "statutoryCeiling": 0.05,
+      "warningCeiling": 0.039,
+      "oscalMapping": "oscal-cd05-psri",
+      "statutoryAuthority": "NIST FIPS 203/204/205 PQC Mandate",
+      "containmentProtocol": "Rotate hybrid ML-KEM-1024 + SLH-DSA session keys and invalidate legacy RSA/ECC endpoints."
+    },
+    "p_doom": {
+      "symbol": "p(doom)",
+      "statutoryCeiling": 0.001,
+      "warningCeiling": 0.00078,
+      "oscalMapping": "oscal-cd10-pdoom",
+      "statutoryAuthority": "CFE-1.0 Invariant CI-001",
+      "containmentProtocol": "Arm hardware FIDO2 Level-3 kill-switch (8.4 ms actuation) and halt capability scaling."
+    },
+    "p_doom_kernel": {
+      "symbol": "p(doom)_kernel",
+      "statutoryCeiling": 0,
+      "warningCeiling": 0,
+      "oscalMapping": "oscal-cd10-kernel",
+      "statutoryAuthority": "CFE-1.0 Invariant CI-014 (Non-Derogable)",
+      "containmentProtocol": "Immediate hardware enclave power-gate and physical optical air-gap isolation."
+    },
+    "delta_drift": {
+      "symbol": "Δ_drift",
+      "statutoryCeiling": 5.0,
+      "warningCeiling": 3.9,
+      "oscalMapping": "oscal-cd07-drift",
+      "statutoryAuthority": "NIST AI 600-1 / ISO 42001",
+      "containmentProtocol": "Inject contrastive constitutional steering vectors to clamp Wasserstein-1 semantic drift."
+    },
+    "delta_oscal": {
+      "symbol": "Δ_OSCAL",
+      "statutoryCeiling": 0.02,
+      "warningCeiling": 0.0156,
+      "oscalMapping": "oscal-cd09-oscal",
+      "statutoryAuthority": "NIST OSCAL 1.1.2 Continuous SAR",
+      "containmentProtocol": "Trigger automated GitOps OPA-Rego policy reconciliation and halt non-conformant pods."
+    }
+  }
+}

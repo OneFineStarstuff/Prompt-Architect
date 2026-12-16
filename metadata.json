@@ -1,0 +1,6 @@
+{
+  "name": "GIEN Supervisory Briefing Platform",
+  "description": "Regulator-ready DevSecOps, AI governance, and systemic-risk supervisory briefing platform for the GIEN planetary governance mesh.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

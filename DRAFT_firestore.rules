@@ -1,0 +1,233 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // 3. Validation Blueprints (Anti-Update-Gap & Schema Enforcement)
+    function isValidUser(data, userId) {
+      return data.keys().hasAll(['userId', 'activePersonaRole', 'updatedAt']) &&
+             data.keys().hasOnly(['userId', 'displayName', 'activePersonaRole', 'updatedAt']) &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.userId == request.auth.uid &&
+             data.userId == userId &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120)) &&
+             data.activePersonaRole is string && data.activePersonaRole.size() >= 1 && data.activePersonaRole.size() <= 32 &&
+             data.activePersonaRole in ['regulator', 'engineer', 'executive', 'educational'] &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, userId, logId) {
+      return data.keys().hasAll([
+               'id',
+               'userId',
+               'eventType',
+               'actorRole',
+               'severity',
+               'targetResource',
+               'actionSummary',
+               'pqcSignatureHash',
+               'timestampUTC',
+               'acknowledged',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'id',
+               'userId',
+               'eventType',
+               'actorRole',
+               'severity',
+               'targetResource',
+               'actionSummary',
+               'pqcSignatureHash',
+               'timestampUTC',
+               'acknowledged',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+             data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.id == logId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.userId == request.auth.uid &&
+             data.userId == userId &&
+             data.eventType is string && data.eventType.size() >= 1 && data.eventType.size() <= 64 &&
+             data.eventType in [
+               'USER_INTERVENTION',
+               'COMPLIANCE_MODIFICATION',
+               'BRIEFING_ACCESS',
+               'POLICY_DIFF_RATIFICATION'
+             ] &&
+             data.actorRole is string && data.actorRole.size() >= 1 && data.actorRole.size() <= 32 &&
+             data.actorRole in ['regulator', 'engineer', 'executive', 'educational'] &&
+             data.severity is string && data.severity.size() >= 1 && data.severity.size() <= 32 &&
+             data.severity in ['NOMINAL', 'ELEVATED', 'CRITICAL'] &&
+             data.targetResource is string && data.targetResource.size() >= 1 && data.targetResource.size() <= 200 &&
+             data.actionSummary is string && data.actionSummary.size() >= 1 && data.actionSummary.size() <= 2000 &&
+             data.pqcSignatureHash is string && data.pqcSignatureHash.size() >= 10 && data.pqcSignatureHash.size() <= 128 &&
+             data.pqcSignatureHash.matches('^0x[a-fA-F0-9]+$') &&
+             data.timestampUTC is string && data.timestampUTC.size() >= 1 && data.timestampUTC.size() <= 64 &&
+             data.acknowledged is bool &&
+             data.createdAt is timestamp &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidRteeNodeTelemetry(data, userId, nodeId) {
+      return data.keys().hasAll([
+               'nodeId',
+               'userId',
+               'nodeType',
+               'platform',
+               'attestationLatencyMs',
+               'vtpmCoherencePct',
+               'attestationStatus',
+               'pcrDigest',
+               'timestampUTC',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'nodeId',
+               'userId',
+               'nodeType',
+               'platform',
+               'attestationLatencyMs',
+               'vtpmCoherencePct',
+               'attestationStatus',
+               'pcrDigest',
+               'timestampUTC',
+               'updatedAt'
+             ]) &&
+             data.nodeId is string && data.nodeId.size() >= 1 && data.nodeId.size() <= 128 &&
+             data.nodeId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.nodeId == nodeId &&
+             data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.userId.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.userId == request.auth.uid &&
+             data.userId == userId &&
+             data.nodeType is string && data.nodeType.size() >= 1 && data.nodeType.size() <= 32 &&
+             data.nodeType in ['RTEE', 'TEE', 'vTPM'] &&
+             data.platform is string && data.platform.size() >= 1 && data.platform.size() <= 160 &&
+             data.attestationLatencyMs is number && data.attestationLatencyMs >= 0 && data.attestationLatencyMs <= 60000 &&
+             data.vtpmCoherencePct is number && data.vtpmCoherencePct >= 0 && data.vtpmCoherencePct <= 100 &&
+             data.attestationStatus is string && data.attestationStatus.size() >= 1 && data.attestationStatus.size() <= 32 &&
+             data.attestationStatus in ['VALID', 'DEGRADED', 'CRITICAL'] &&
+             data.pcrDigest is string && data.pcrDigest.size() >= 1 && data.pcrDigest.size() <= 128 &&
+             data.timestampUTC is string && data.timestampUTC.size() >= 1 && data.timestampUTC.size() <= 64 &&
+             data.updatedAt is timestamp;
+    }
+
+    // 4. Collection Match Blocks
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUser(incoming(), userId) &&
+                       incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUser(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().updatedAt == request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activePersonaRole', 'updatedAt']);
+      allow delete: if false;
+
+      match /audit_logs/{logId} {
+        allow get: if isOwner(userId) &&
+                      isValidId(userId) &&
+                      isValidId(logId) &&
+                      existing().userId == request.auth.uid &&
+                      exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isOwner(userId) &&
+                       existing().userId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(logId) &&
+                         isValidAuditLog(incoming(), userId, logId) &&
+                         incoming().createdAt == request.time &&
+                         !('updatedAt' in incoming()) &&
+                         exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(logId) &&
+                         isValidAuditLog(incoming(), userId, logId) &&
+                         existing().acknowledged == false &&
+                         incoming().acknowledged == true &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['acknowledged', 'updatedAt']) &&
+                         exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+      }
+
+      match /rtee_telemetry/{nodeId} {
+        allow get: if isOwner(userId) &&
+                      isValidId(userId) &&
+                      isValidId(nodeId) &&
+                      existing().userId == request.auth.uid &&
+                      exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isOwner(userId) &&
+                       existing().userId == request.auth.uid;
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(nodeId) &&
+                         isValidRteeNodeTelemetry(incoming(), userId, nodeId) &&
+                         incoming().updatedAt == request.time &&
+                         exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(nodeId) &&
+                         isValidRteeNodeTelemetry(incoming(), userId, nodeId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().nodeId == existing().nodeId &&
+                         incoming().updatedAt == request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'nodeType',
+                           'platform',
+                           'attestationLatencyMs',
+                           'vtpmCoherencePct',
+                           'attestationStatus',
+                           'pcrDigest',
+                           'timestampUTC',
+                           'updatedAt'
+                         ]) &&
+                         exists(/databases/$(database)/documents/users/$(userId));
+
+        allow delete: if false;
+      }
+    }
+  }
+}

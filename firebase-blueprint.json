@@ -1,0 +1,224 @@
+{
+  "entities": {
+    "GienAuditLogEntry": {
+      "title": "GienAuditLogEntry",
+      "description": "Immutable-grade GIEN supervisory audit log record capturing user interventions, compliance modifications, and regulatory briefing accesses",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier for the audit log entry"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the operator"
+        },
+        "eventType": {
+          "type": "string",
+          "enum": [
+            "USER_INTERVENTION",
+            "COMPLIANCE_MODIFICATION",
+            "BRIEFING_ACCESS",
+            "POLICY_DIFF_RATIFICATION"
+          ],
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Category of the supervisory audit event"
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": ["regulator", "engineer", "executive", "educational"],
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Active GIEN role perspective when the action occurred"
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["NOMINAL", "ELEVATED", "CRITICAL"],
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Risk or compliance severity classification"
+        },
+        "targetResource": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Target route, control domain, invariant, or risk index"
+        },
+        "actionSummary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "Detailed description of the intervention, modification, or briefing access"
+        },
+        "pqcSignatureHash": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 128,
+          "pattern": "^0x[a-fA-F0-9]+$",
+          "description": "NIST FIPS 204 ML-DSA-65 cryptographic attestation digest"
+        },
+        "timestampUTC": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO/UTC human-readable timestamp"
+        },
+        "acknowledged": {
+          "type": "boolean",
+          "description": "Whether the audit record has been counter-acknowledged by supervisory review"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-enforced creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-enforced update timestamp"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "eventType",
+        "actorRole",
+        "severity",
+        "targetResource",
+        "actionSummary",
+        "pqcSignatureHash",
+        "timestampUTC",
+        "acknowledged",
+        "createdAt"
+      ]
+    },
+    "RteeNodeTelemetry": {
+      "title": "RteeNodeTelemetry",
+      "description": "Real-time hardware RTEE attestation latency and vTPM coherence telemetry record monitored by Firestore onSnapshot listeners",
+      "type": "object",
+      "properties": {
+        "nodeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Unique identifier of the RTEE or vTPM hardware node"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the supervisory operator"
+        },
+        "nodeType": {
+          "type": "string",
+          "enum": ["RTEE", "TEE", "vTPM"],
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Confidential hardware enclave classification"
+        },
+        "platform": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "description": "Hardware platform architecture (AMD SEV-SNP, Intel TDX, NVIDIA H100 CC, vTPM 2.0)"
+        },
+        "attestationLatencyMs": {
+          "type": "number",
+          "description": "Hardware quote and PCR verification latency in milliseconds (safety ceiling: 25.0 ms)"
+        },
+        "vtpmCoherencePct": {
+          "type": "number",
+          "description": "vTPM and RTMR/PCR state coherence percentage across enclaves (safety floor: 99.0%)"
+        },
+        "attestationStatus": {
+          "type": "string",
+          "enum": ["VALID", "DEGRADED", "CRITICAL"],
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Evaluated safety status of the RTEE node"
+        },
+        "pcrDigest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "PCR0-7 / RTMR cryptographic measurement summary"
+        },
+        "timestampUTC": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "UTC timestamp of the hardware attestation quote"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-enforced update timestamp"
+        }
+      },
+      "required": [
+        "nodeId",
+        "userId",
+        "nodeType",
+        "platform",
+        "attestationLatencyMs",
+        "vtpmCoherencePct",
+        "attestationStatus",
+        "pcrDigest",
+        "timestampUTC",
+        "updatedAt"
+      ]
+    },
+    "User": {
+      "title": "User",
+      "description": "User profile and role",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "activePersonaRole": {
+          "type": "string",
+          "enum": ["regulator", "engineer", "executive", "educational"],
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "activePersonaRole", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "#/entities/User",
+      "description": "User profile settings (non-PII)"
+    },
+    "/users/{userId}/audit_logs/{logId}": {
+      "schema": "#/entities/GienAuditLogEntry",
+      "description": "Persistent GIEN supervisory audit log entries owned by the authenticated user"
+    },
+    "/users/{userId}/rtee_telemetry/{nodeId}": {
+      "schema": "#/entities/RteeNodeTelemetry",
+      "description": "Real-time RTEE node attestation latency and vTPM coherence telemetry monitored via Firestore listeners"
+    }
+  }
+}

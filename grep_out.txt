@@ -1,0 +1,101 @@
+702-      // Load saved variables and apply links
+703-      let initialVars = getVariablesWithDefaults(
+704-        { ...(selectedTemplate.savedVariables || {}) },
+705-        selectedTemplate.variableValidations,
+706-      );
+707:      if (selectedTemplate.variableLinks) {
+708:        Object.entries(selectedTemplate.variableLinks).forEach(
+709-          ([depVar, link]) => {
+710-            if (typeof link === "string") {
+711-              if (initialVars[link] !== undefined) {
+712-                initialVars[depVar] = initialVars[link];
+713-              }
+--
+2117-  };
+2118-
+2119-  const handleVariableChange = (variable: string, value: string) => {
+2120-    setVariableValues((prev) => {
+2121-      const next = { ...prev, [variable]: value };
+2122:      if (selectedTemplate?.variableLinks) {
+2123:        Object.entries(selectedTemplate.variableLinks).forEach(
+2124-          ([depVar, primaryVar]) => {
+2125-            if (
+2126-              typeof primaryVar === "string" &&
+2127-              primaryVar === variable &&
+2128-              extractedVariables.includes(depVar)
+--
+2140-    dependentVar: string,
+2141-    target: string | { type: "api"; url: string; path: string } | { type: "template", templateId: string, variable: string } | null,
+2142-  ) => {
+2143-    if (!selectedTemplate) return;
+2144-    updateSelectedTemplate((t) => {
+2145:      const links = { ...(t.variableLinks || {}) };
+2146-      if (target && target !== "") {
+2147-        links[dependentVar] = target;
+2148-      } else {
+2149-        delete links[dependentVar];
+2150-      }
+2151:      return { ...t, variableLinks: links };
+2152-    });
+2153-
+2154-    if (
+2155-      typeof target === "string" &&
+2156-      target !== "" &&
+--
+3680-                              <label className="block text-xs font-semibold text-zinc-700 mb-1">
+3681-                                Mirror Variable
+3682-                              </label>
+3683-                              <select
+3684-                                value={
+3685:                                  typeof selectedTemplate?.variableLinks?.[
+3686-                                    linkingPopover.variable
+3687-                                  ] === "string"
+3688:                                    ? (selectedTemplate?.variableLinks?.[
+3689-                                        linkingPopover.variable
+3690-                                      ] as string)
+3691-                                    : (
+3692:                                          selectedTemplate?.variableLinks?.[
+3693-                                            linkingPopover.variable
+3694-                                          ] as any
+3695-                                        )?.type === "api"
+3696-                                      ? "API_LINK"
+3697-                                      : (
+3698:                                          selectedTemplate?.variableLinks?.[
+3699-                                            linkingPopover.variable
+3700-                                          ] as any
+3701-                                        )?.type === "template"
+3702:                                      ? `TEMPLATE_LINK:${(selectedTemplate?.variableLinks?.[linkingPopover.variable] as any).templateId}:${(selectedTemplate?.variableLinks?.[linkingPopover.variable] as any).variable}`
+3703-                                      : ""
+3704-                                }
+3705-                                onChange={(e) => {
+3706-                                  const linkValue =
+3707:                                    selectedTemplate?.variableLinks?.[
+3708-                                      linkingPopover.variable
+3709-                                    ];
+3710-                                  if (e.target.value === "API_LINK") {
+3711-                                    setApiLinkConfig({
+3712-                                      variable: linkingPopover.variable,
+--
+4101-                                .toLowerCase()
+4102-                                .includes(variableSearchQuery.toLowerCase()),
+4103-                            )
+4104-                            .map((variable) => {
+4105-                              const isLinked =
+4106:                                selectedTemplate.variableLinks?.[variable];
+4107-                              const curVal =
+4108-                                variableValues[variable] !== undefined
+4109-                                  ? variableValues[variable]
+4110-                                  : selectedTemplate.variableValidations?.[
+4111-                                      variable
+--
+4246-                                              <button
+4247-                                                onClick={() =>
+4248-                                                  handleFetchApiData(
+4249-                                                    variable,
+4250-                                                    selectedTemplate
+4251:                                                      .variableLinks![
+4252-                                                      variable
+4253-                                                    ] as {
+4254-                                                      type: "api";
+4255-                                                      url: string;
+4256-                                                      path: string;
