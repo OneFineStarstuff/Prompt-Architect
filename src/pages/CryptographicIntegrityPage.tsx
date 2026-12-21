@@ -25,9 +25,10 @@ import { D3ZkSnarkProofHealthChart } from '../components/common/D3ZkSnarkProofHe
 import { AuditChainOfCustodyVisualizer } from '../components/common/AuditChainOfCustodyVisualizer';
 import { AuditLedgerGraph } from '../components/common/AuditLedgerGraph';
 import { AuditLedgerViewer } from '../components/common/AuditLedgerViewer';
+import { WormAuditLogInspector } from '../components/ui/WormAuditLogInspector';
 
 export const CryptographicIntegrityPage: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'pqc' | 'zkml' | 'tee'>('pqc');
+  const [activeTab, setActiveTab] = useState<'pqc' | 'worm' | 'zkml' | 'tee'>('pqc');
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
@@ -46,11 +47,19 @@ export const CryptographicIntegrityPage: React.FC = () => {
         <div className="flex items-center gap-1.5 p-1 bg-gray-900 rounded-lg border border-gray-800 text-xs font-mono">
           <button
             onClick={() => setActiveTab('pqc')}
-            className={`px-3 py-1.5 rounded-md transition-colors ${
+            className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
               activeTab === 'pqc' ? 'bg-indigo-600 text-white font-bold' : 'text-gray-400 hover:text-gray-200'
             }`}
           >
             PQC WORM Ledger
+          </button>
+          <button
+            onClick={() => setActiveTab('worm')}
+            className={`px-3 py-1.5 rounded-md transition-colors cursor-pointer ${
+              activeTab === 'worm' ? 'bg-emerald-600 text-white font-bold' : 'text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            WORM Audit Log
           </button>
           <button
             onClick={() => setActiveTab('zkml')}
@@ -152,6 +161,13 @@ export const CryptographicIntegrityPage: React.FC = () => {
 
           {/* SEARCHABLE PQC WORM & MERKLE-DAG AUDIT LEDGER VIEWER */}
           <AuditLedgerViewer />
+        </section>
+      )}
+
+      {/* SECTION A2: DEDICATED WORM AUDIT LOG HASH-CHAIN INSPECTOR */}
+      {activeTab === 'worm' && (
+        <section className="space-y-6 animate-in fade-in">
+          <WormAuditLogInspector />
         </section>
       )}
 

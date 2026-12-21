@@ -24,6 +24,7 @@ import {
   VcsExportResult,
 } from '../../utils/templateExport';
 import { useToast } from './Toast';
+import { CryptographicSealBadge } from './CryptographicSealBadge';
 
 interface TemplateVcsExportPanelProps {
   workspaceTemplates: Partial<PromptTemplate>[];
@@ -55,6 +56,11 @@ export const TemplateVcsExportPanel: React.FC<TemplateVcsExportPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [copied, setCopied] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [lastSeal, setLastSeal] = useState<{
+    fileName: string;
+    digest: string;
+    format: string;
+  } | null>(null);
 
   const catalogItems = useMemo<Array<{ key: string; source: 'Editor' | 'Workspace' | 'Library'; data: ExportablePromptTemplateInput }>>(() => {
     const items: Array<{ key: string; source: 'Editor' | 'Workspace' | 'Library'; data: ExportablePromptTemplateInput }> = [];
@@ -210,6 +216,11 @@ export const TemplateVcsExportPanel: React.FC<TemplateVcsExportPanelProps> = ({
           ? await exportSelectedTemplatesAsVcsZip(selectedTemplates, format, options)
           : await exportSelectedTemplatesForVcs(selectedTemplates, format, options);
 
+      setLastSeal({
+        fileName: result.fileName,
+        digest: result.sha256Digest,
+        format: `${result.format.toUpperCase()}${bundleMode === 'zip' ? ' ZIP' : ''}`,
+      });
       onExportLogged?.(result, selectedTemplates);
       addToast(
         `Downloaded "${result.fileName}" (${result.count} template${result.count > 1 ? 's' : ''}, ${format.toUpperCase()}).`,
@@ -416,9 +427,20 @@ export const TemplateVcsExportPanel: React.FC<TemplateVcsExportPanelProps> = ({
           </pre>
 
           <div className="px-4 py-3 bg-slate-950 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
-            <div className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Deterministic Git-diff friendly {format.toUpperCase()} output</span>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-slate-400">
+              {lastSeal ? (
+                <CryptographicSealBadge
+                  digest={lastSeal.digest}
+                  algorithm="SHA-256"
+                  label={`Sealed ${lastSeal.format}`}
+                  compact
+                />
+              ) : (
+                <span className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>Deterministic Git-diff friendly {format.toUpperCase()} output</span>
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-2 shrink-0 flex-wrap">

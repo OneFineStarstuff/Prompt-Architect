@@ -12,6 +12,8 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { PromptTemplate, RAGDocument } from '../../types';
 import { DEFAULT_RAG_DOCUMENTS } from '../../data/ragDocumentationLibrary';
@@ -78,8 +80,10 @@ export const TemplateDependencyGraph: React.FC<TemplateDependencyGraphProps> = (
   onExpandFullGraph,
 }) => {
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const zoomBehaviorRef = useRef<d3.ZoomBehavior<SVGSVGElement, unknown> | null>(null);
   const [scopeMode, setScopeMode] = useState<'focused' | 'shared'>('focused');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [zoomScale, setZoomScale] = useState<number>(1);
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
 
   const knowledgeDocs = useMemo<RAGDocument[]>(() => {
@@ -331,14 +335,15 @@ export const TemplateDependencyGraph: React.FC<TemplateDependencyGraphProps> = (
     svg.attr('viewBox', `0 0 ${width} ${height}`);
 
     const rootGroup = svg.append('g');
-    svg.call(
-      d3
-        .zoom<SVGSVGElement, unknown>()
-        .scaleExtent([0.55, 2.2])
-        .on('zoom', (event) => {
-          rootGroup.attr('transform', event.transform.toString());
-        })
-    );
+    const zoom = d3
+      .zoom<SVGSVGElement, unknown>()
+      .scaleExtent([0.5, 2.6])
+      .on('zoom', (event) => {
+        rootGroup.attr('transform', event.transform.toString());
+        setZoomScale(Number(event.transform.k.toFixed(2)));
+      });
+    zoomBehaviorRef.current = zoom;
+    svg.call(zoom);
 
     const simNodes: SidebarGraphNode[] = visibleNodes.map((n) => ({
       ...n,
@@ -586,6 +591,88 @@ export const TemplateDependencyGraph: React.FC<TemplateDependencyGraphProps> = (
               <FileText className="w-2.5 h-2.5" /> Template
             </span>
           </div>
+
+          {/* Zoom Controls & Focus Clear */}
+          <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!svgRef.current || !zoomBehaviorRef.current) return;
+                  d3.select(svgRef.current).transition().duration(180).call(zoomBehaviorRef.current.scaleBy, 0.8);
+                }}
+                className="p-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                title="Zoom out"
+                aria-label="Zoom out dependency graph"
+              >
+                <ZoomOut className="w-3 h-3" />
+              </button>
+              <span className="px-1.5 text-slate-400 tabular-nums min-w-[38px] text-center">
+                {Math.round(zoomScale * 100)}%
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!svgRef.current || !zoomBehaviorRef.current) return;
+                  d3.select(svgRef.current).transition().duration(180).call(zoomBehaviorRef.current.scaleBy, 1.25);
+                }}
+                className="p-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                title="Zoom in"
+                aria-label="Zoom in dependency graph"
+              >
+                <ZoomIn className="w-3 h-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!svgRef.current || !zoomBehaviorRef.current) return;
+                  d3.select(svgRef.current).transition().duration(200).call(zoomBehaviorRef.current.transform, d3.zoomIdentity);
+                  setZoomScale(1);
+                }}
+                className="px-1.5 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
+                title="Reset zoom"
+              >
+                100%
+              </button>
+            </div>
+            {selectedNodeId && (
+              <button
+                type="button"
+                onClick={() => setSelectedNodeId(null)}
+                className="px-1.5 py-0.5 rounded bg-amber-950/60 border border-amber-700/70 text-amber-300 hover:bg-amber-900/60 cursor-pointer"
+              >
+                Clear Focus
+              </button>
+            )}
+          </div>
+
+          {/* Click-to-Focus Filter Chips (Shared Variables & Knowledge Chunks) */}
+          {visibleNodes.some((n) => n.kind === 'variable' || n.kind === 'knowledge') && (
+            <div className="flex flex-wrap gap-1 max-h-14 overflow-y-auto pr-0.5">
+              {visibleNodes
+                .filter((n) => n.kind === 'variable' || n.kind === 'knowledge')
+                .slice(0, 10)
+                .map((n) => {
+                  const active = selectedNodeId === n.id;
+                  return (
+                    <button
+                      key={`chip-${n.id}`}
+                      type="button"
+                      onClick={() => setSelectedNodeId((prev) => (prev === n.id ? null : n.id))}
+                      className={`px-1.5 py-0.5 rounded text-[9.5px] font-mono border cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-200 font-bold'
+                          : n.kind === 'knowledge'
+                          ? 'bg-emerald-950/40 border-emerald-800/60 text-emerald-300 hover:border-emerald-500'
+                          : 'bg-cyan-950/40 border-cyan-800/60 text-cyan-300 hover:border-cyan-500'
+                      }`}
+                    >
+                      {n.kind === 'knowledge' ? `RAG: ${n.shortLabel}` : `{{${n.label}}}`}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
 
           {/* D3.js Sidebar SVG Graph */}
           <div className="bg-slate-950 border border-slate-800 rounded-lg overflow-hidden">

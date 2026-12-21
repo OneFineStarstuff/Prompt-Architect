@@ -112,6 +112,24 @@ export const RTEE_SAFETY_THRESHOLDS = {
   warnVtpmCoherencePct: 99.5
 };
 
+export interface PromptArchitectTelemetrySnapshot {
+  activeTemplateId: string;
+  activeTemplateName: string;
+  branch: string;
+  safetyScore: number;
+  opaPassPct: number;
+  predictedSSys: number;
+  predictedGSri: number;
+  versionCount: number;
+  oscalExportCount: number;
+  sandboxRunCount: number;
+  lastSandboxMode: 'live-gemini' | 'fallback-simulated' | 'offline-mock' | 'idle';
+  lastSandboxModel: string;
+  lastSandboxLatencyMs: number;
+  jurisdictions: string[];
+  lastUpdatedUTC: string;
+}
+
 interface GovernanceContextType {
   role: UserRole;
   setRole: (role: UserRole) => void;
@@ -171,6 +189,9 @@ interface GovernanceContextType {
   triggerVtpmCoherenceDrop: (nodeId?: string) => Promise<void>;
   restoreRteeNodesToNominal: () => Promise<void>;
   syncRteeNodesToFirestore: () => Promise<number>;
+  // Live PromptArchitect -> GIEN Telemetry Coupling
+  promptArchitectTelemetry: PromptArchitectTelemetrySnapshot;
+  updatePromptArchitectTelemetry: (patch: Partial<PromptArchitectTelemetrySnapshot>) => void;
 }
 
 function computePqcHash(seedText: string): string {
@@ -395,6 +416,59 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   );
   const [firestoreRteeNodes, setFirestoreRteeNodes] = useState<RteeNodeTelemetryRecord[]>([]);
   const [rteeAlerts, setRteeAlerts] = useState<RteeTelemetryAlert[]>([]);
+
+  // Live PromptArchitect -> GIEN Governance Telemetry Bridge
+  const [promptArchitectTelemetry, setPromptArchitectTelemetry] =
+    useState<PromptArchitectTelemetrySnapshot>(() => {
+      const defaults: PromptArchitectTelemetrySnapshot = {
+        activeTemplateId: 'tpl_blog_ideas',
+        activeTemplateName: 'Blog Ideas & Executive Governance Draft',
+        branch: 'main',
+        safetyScore: 95,
+        opaPassPct: 100,
+        predictedSSys: 0.038,
+        predictedGSri: 0.027,
+        versionCount: 3,
+        oscalExportCount: 0,
+        sandboxRunCount: 0,
+        lastSandboxMode: 'idle',
+        lastSandboxModel: 'Gemini 4 Hydrogen',
+        lastSandboxLatencyMs: 0,
+        jurisdictions: ['EU-AI-ACT', 'DORA', 'SEC-17A-4'],
+        lastUpdatedUTC: new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
+      };
+      try {
+        const saved = localStorage.getItem('gien_pa_live_telemetry_v1');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object') {
+            return { ...defaults, ...parsed };
+          }
+        }
+      } catch {
+        // ignore
+      }
+      return defaults;
+    });
+
+  const updatePromptArchitectTelemetry = useCallback(
+    (patch: Partial<PromptArchitectTelemetrySnapshot>) => {
+      setPromptArchitectTelemetry((prev) => {
+        const next: PromptArchitectTelemetrySnapshot = {
+          ...prev,
+          ...patch,
+          lastUpdatedUTC: new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC',
+        };
+        try {
+          localStorage.setItem('gien_pa_live_telemetry_v1', JSON.stringify(next));
+        } catch {
+          // ignore storage errors
+        }
+        return next;
+      });
+    },
+    []
+  );
 
   const rteeNodesTelemetry = useMemo(() => {
     const map = new Map<string, RteeNodeTelemetryRecord>();
@@ -1334,7 +1408,9 @@ export const GovernanceProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         triggerRteeLatencyAnomaly,
         triggerVtpmCoherenceDrop,
         restoreRteeNodesToNominal,
-        syncRteeNodesToFirestore
+        syncRteeNodesToFirestore,
+        promptArchitectTelemetry,
+        updatePromptArchitectTelemetry
       }}
     >
       {children}

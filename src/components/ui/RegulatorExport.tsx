@@ -5,6 +5,15 @@ import { useToast } from './Toast';
 import { usePersonas } from '../../contexts/PersonaContext';
 import { runPolicyScanner, exportOpaRegoBundleJson, PolicyScanResult } from '../../utils/policyScanner';
 import { OscalValidationExportModal } from './OscalValidationExportModal';
+import { CryptographicSealBadge } from './CryptographicSealBadge';
+
+async function computeSha256Hex(payload: string): Promise<string> {
+  const bytes = new TextEncoder().encode(payload);
+  const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
 
 interface RegulatorExportProps {
   currentPrompt?: string;
@@ -23,6 +32,7 @@ export const RegulatorExport: React.FC<RegulatorExportProps> = ({
   const [isExporting, setIsExporting] = useState(false);
   const [showOscalModal, setShowOscalModal] = useState(false);
   const [activeScan, setActiveScan] = useState<PolicyScanResult | null>(() => runPolicyScanner(currentPrompt));
+  const [lastSeal, setLastSeal] = useState<{ label: string; digest: string; algorithm: string } | null>(null);
 
   const handleScanPolicy = () => {
     const result = runPolicyScanner(currentPrompt);
@@ -39,7 +49,9 @@ export const RegulatorExport: React.FC<RegulatorExportProps> = ({
       const pageWidth = doc.internal.pageSize.getWidth();
       const timestamp = new Date().toISOString();
       const dossierId = 'DOSSIER-GIEN-' + Math.random().toString(36).substring(2, 9).toUpperCase();
-      const pqsDigest = '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+      const pqsDigest = await computeSha256Hex(
+        `${dossierId}|${timestamp}|${templateName}|${activeBranch}|${currentPrompt}`
+      );
 
       // Header Banner
       doc.setFillColor(15, 23, 42); // slate-900
@@ -168,16 +180,17 @@ export const RegulatorExport: React.FC<RegulatorExportProps> = ({
 
       // Save document
       doc.save(`Omni_Sentinel_Regulatory_Dossier_${dossierId}.pdf`);
+      setLastSeal({ label: 'PDF Dossier Seal', digest: pqsDigest, algorithm: 'SHA-256' });
       void recordGovernanceAuditEvent({
         eventType: 'REGULATORY_DEPLOYMENT',
         actor: activeActorName,
         targetId: dossierId,
         targetName: templateName,
         jurisdictions: ['EU-AI-ACT', 'FED-SR-11-7', 'SEC-17A-4'],
-        summary: `Exported FIPS 204 signed PDF regulatory dossier "${dossierId}" (OPA compliance ${scan.score}%).`,
-        metadata: { format: 'PDF-FIPS-204', complianceScore: scan.score, branch: activeBranch },
+        summary: `Exported SHA-256 sealed PDF regulatory dossier "${dossierId}" (OPA compliance ${scan.score}%).`,
+        metadata: { format: 'PDF-SHA256', complianceScore: scan.score, branch: activeBranch, sha256: pqsDigest },
       });
-      addToast('Regulatory PDF dossier generated and cryptographically signed.', 'success');
+      addToast('Regulatory PDF dossier generated and sealed with SHA-256 digest.', 'success');
     } catch (err) {
       console.error(err);
       addToast('Failed to generate PDF dossier.', 'error');
@@ -186,9 +199,11 @@ export const RegulatorExport: React.FC<RegulatorExportProps> = ({
     }
   };
 
-  const handleExportOpaJson = () => {
+  const handleExportOpaJson = async () => {
     const scan = activeScan || runPolicyScanner(currentPrompt);
     exportOpaRegoBundleJson(currentPrompt, scan);
+    const digest = await computeSha256Hex(`${templateName}|${scan.score}|${currentPrompt}`);
+    setLastSeal({ label: 'OPA Bundle Seal', digest, algorithm: 'SHA-256' });
     void recordGovernanceAuditEvent({
       eventType: 'REGULATORY_DEPLOYMENT',
       actor: activeActorName,
@@ -196,9 +211,9 @@ export const RegulatorExport: React.FC<RegulatorExportProps> = ({
       targetName: `${templateName} (OPA/Rego JSON)`,
       jurisdictions: ['EU-AI-ACT', 'DORA', 'NIST-AI-RMF'],
       summary: `Exported OPA/Rego JSON policy bundle for "${templateName}" (score ${scan.score}%, ${scan.violations.length} violation(s)).`,
-      metadata: { format: 'OPA-REGO-JSON', complianceScore: scan.score, branch: activeBranch },
+      metadata: { format: 'OPA-REGO-JSON', complianceScore: scan.score, branch: activeBranch, sha256: digest },
     });
-    addToast('Exported OPA/Rego JSON policy bundle.', 'success');
+    addToast('Exported OPA/Rego JSON policy bundle with SHA-256 seal.', 'success');
   };
 
   return (
@@ -236,7 +251,7 @@ export const RegulatorExport: React.FC<RegulatorExportProps> = ({
             <span>Scan Prompt Policy</span>
           </button>
           <button
-            onClick={handleExportOpaJson}
+            onClick={() => void handleExportOpaJson()}
             className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-cyan-400 text-xs font-mono font-bold rounded-lg border border-slate-700 flex items-center gap-1.5 transition-colors"
           >
             <Code className="w-4 h-4" />
@@ -270,7 +285,15 @@ export const RegulatorExport: React.FC<RegulatorExportProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {lastSeal && (
+              <CryptographicSealBadge
+                digest={lastSeal.digest}
+                algorithm={lastSeal.algorithm}
+                label={lastSeal.label}
+                compact
+              />
+            )}
             {activeScan.violations.length === 0 ? (
               <span className="text-emerald-400 flex items-center gap-1.5">
                 <CheckCircle2 className="w-4 h-4" />

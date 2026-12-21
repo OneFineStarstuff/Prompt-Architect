@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   FILING_METADATA,
   SUPERVISORY_MANIFEST_ITEMS,
@@ -11,6 +12,7 @@ import { exportRegulatorDossierPDF } from '../utils/dossierPdfExporter';
 import { useGovernance } from '../contexts/GovernanceContext';
 import { wormLogger } from '../lib/cryptoWorm';
 import { PromptVersion } from '../types';
+import { EncryptedSubmissionExportCard } from '../components/ui/EncryptedSubmissionExportCard';
 import {
   PackageCheck,
   CheckCircle2,
@@ -21,10 +23,12 @@ import {
   FileCode,
   Printer,
   ArrowRight,
-  Lock
+  Lock,
+  Code
 } from 'lucide-react';
 
 export const SubmissionPackagesPage: React.FC = () => {
+  const navigate = useNavigate();
   const [currentStep, setCurrentStep] = useState<number>(1);
 
   // Step 1: Configuration
@@ -40,6 +44,7 @@ export const SubmissionPackagesPage: React.FC = () => {
     riskIndexReport: true,
     cryptographicIntegrity: true,
     oscalResults: true,
+    promptArchitectEvidence: true,
     digitalTwinReplay: true,
     constitutionalInvariants: true,
     vulnerabilityStatus: true,
@@ -49,7 +54,13 @@ export const SubmissionPackagesPage: React.FC = () => {
     eternalCorpus: false
   });
 
-  const { liveRiskIndices, auditLogs, supervisoryNotes, overallGovernancePosture } = useGovernance();
+  const {
+    liveRiskIndices,
+    auditLogs,
+    supervisoryNotes,
+    overallGovernancePosture,
+    promptArchitectTelemetry,
+  } = useGovernance();
 
   const [copiedJson, setCopiedJson] = useState<boolean>(false);
   const [transmissionModalOpen, setTransmissionModalOpen] = useState<boolean>(false);
@@ -135,6 +146,7 @@ export const SubmissionPackagesPage: React.FC = () => {
           }))
         },
         promptVersionsEvidence: {
+          liveTelemetrySummary: promptArchitectTelemetry,
           totalVersionsArchived: promptVersions.length,
           versions: promptVersions.map((v) => ({
             id: v.id,
@@ -357,6 +369,7 @@ export const SubmissionPackagesPage: React.FC = () => {
               { id: 'riskIndexReport', label: 'Systemic Risk Telemetry Report (S_sys, G-SRI, C-SRI, p(doom))' },
               { id: 'cryptographicIntegrity', label: 'NIST PQC WORM Ledger & zkML Proof Pipeline Attestation' },
               { id: 'oscalResults', label: 'NIST OSCAL 1.1.2 Machine-Readable SSP & Assessment JSON' },
+              { id: 'promptArchitectEvidence', label: 'PromptArchitect Verified Templates, Sandbox & OSCAL Evidence' },
               { id: 'digitalTwinReplay', label: 'Supervisory Digital Twin Replay Bundles (Panels 13–15)' },
               { id: 'constitutionalInvariants', label: 'Constitutional Invariants Verification Report (CI-001 to 024)' },
               { id: 'vulnerabilityStatus', label: 'Vulnerability Remediation Audit (GIEN-ZTAI-02 Patch Status)' },
@@ -558,12 +571,52 @@ export const SubmissionPackagesPage: React.FC = () => {
 
               <button
                 type="button"
+                onClick={() => navigate('/prompt-architect?tab=export')}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-gray-700 transition-colors cursor-pointer"
+              >
+                <Code className="w-3.5 h-3.5" />
+                <span>PromptArchitect Export</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleStartTransmission}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-md shadow-emerald-600/30 transition-colors cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>Transmit to Supervisory College</span>
               </button>
+            </div>
+          </div>
+
+          {/* LIVE LINKED PROMPTARCHITECT EVIDENCE STRIP */}
+          <div className="p-4 rounded-xl bg-gray-900 border border-emerald-800/60 flex flex-wrap items-center justify-between gap-4 font-mono text-xs">
+            <div className="space-y-0.5">
+              <div className="text-emerald-300 font-bold flex items-center gap-1.5">
+                <Code className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Synced PromptArchitect Governance Evidence</span>
+              </div>
+              <div className="text-[11px] text-gray-400">
+                Active template <span className="text-gray-200">{promptArchitectTelemetry.activeTemplateName}</span> (branch{' '}
+                <span className="text-cyan-300">{promptArchitectTelemetry.branch}</span>) · Last updated {promptArchitectTelemetry.lastUpdatedUTC}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 text-[11px] tabular-nums">
+              <span>
+                Safety: <strong className="text-emerald-400">{promptArchitectTelemetry.safetyScore}/100</strong>
+              </span>
+              <span>
+                OPA Gate: <strong className="text-cyan-300">{promptArchitectTelemetry.opaPassPct}%</strong>
+              </span>
+              <span>
+                Prompt S_sys: <strong className="text-indigo-300">{promptArchitectTelemetry.predictedSSys.toFixed(4)}</strong>
+              </span>
+              <span>
+                OSCAL Bundles: <strong className="text-amber-300">{promptArchitectTelemetry.oscalExportCount}</strong>
+              </span>
+              <span>
+                Sandbox Runs: <strong className="text-gray-200">{promptArchitectTelemetry.sandboxRunCount}</strong>
+              </span>
             </div>
           </div>
 
@@ -715,6 +768,36 @@ export const SubmissionPackagesPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Encrypted JSON + PDF Archive Export Utility */}
+      <EncryptedSubmissionExportCard
+        packageTitle={filingReference || 'Sentinel Supervisory Submission Package'}
+        classification="RESTRICTED · REGULATOR ARCHIVE"
+        complianceMetrics={{
+          governancePosture: overallGovernancePosture,
+          frameworksCount: COMPLIANCE_FRAMEWORKS.length,
+          promptArchitectSafetyScore: promptArchitectTelemetry.safetyScore,
+          promptArchitectOpaPassPct: promptArchitectTelemetry.opaPassPct,
+          predictedSSys: promptArchitectTelemetry.predictedSSys,
+          auditLogEntries: auditLogs.length,
+          simulatedPlaceholderNotice: true,
+        }}
+        templates={
+          promptVersions.length > 0
+            ? promptVersions.slice(0, 12).map((v, idx) => ({
+                name: v.description || `Prompt Snapshot v${promptVersions.length - idx}`,
+                content: v.content,
+                version: v.commitHash || `v${idx + 1}`,
+              }))
+            : [
+                {
+                  name: 'Active Supervisory Prompt Baseline',
+                  content: 'No local snapshots saved yet; export captures live compliance metrics.',
+                  version: 'baseline',
+                },
+              ]
+        }
+      />
     </div>
   );
 };

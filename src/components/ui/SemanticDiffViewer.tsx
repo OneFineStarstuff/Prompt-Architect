@@ -376,6 +376,71 @@ export const SemanticDiffViewer: React.FC<SemanticDiffViewerProps> = ({
   const tokenDelta = Math.ceil(targetText.length / 4) - Math.ceil(baselineText.length / 4);
   const safetyScoreDelta = targetSafety.safetyScore - baselineSafety.safetyScore;
   const policyScoreDelta = targetPolicy.score - baselinePolicy.score;
+
+  const wordLevelSummary = useMemo(() => {
+    const parts = Diff.diffWords(baselineText, targetText);
+    const countTokens = (s: string) =>
+      s
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean).length;
+    let addedTokens = 0;
+    let removedTokens = 0;
+    for (const part of parts) {
+      const c = countTokens(part.value);
+      if (part.added) addedTokens += c;
+      else if (part.removed) removedTokens += c;
+    }
+    return { addedTokens, removedTokens, netTokens: addedTokens - removedTokens };
+  }, [baselineText, targetText]);
+
+  const semanticChangeBullets = useMemo(() => {
+    const bullets: string[] = [];
+    if (wordLevelSummary.addedTokens === 0 && wordLevelSummary.removedTokens === 0) {
+      bullets.push('Baseline and target prompts are textually identical.');
+      return bullets;
+    }
+    bullets.push(
+      `Token diff: +${wordLevelSummary.addedTokens} added / -${wordLevelSummary.removedTokens} removed (${semanticSimilarity}% semantic overlap).`
+    );
+    (Object.keys(semanticCategoryCounts) as SemanticCategory[]).forEach((cat) => {
+      const count = semanticCategoryCounts[cat];
+      if (count > 0) {
+        bullets.push(`${cat}: ${count} modified line${count === 1 ? '' : 's'} detected.`);
+      }
+    });
+    if (variableDrift.added.length > 0 || variableDrift.removed.length > 0) {
+      const parts: string[] = [];
+      if (variableDrift.added.length > 0) {
+        parts.push(`added ${variableDrift.added.map((v) => `{{${v}}}`).join(', ')}`);
+      }
+      if (variableDrift.removed.length > 0) {
+        parts.push(`removed ${variableDrift.removed.map((v) => `{{${v}}}`).join(', ')}`);
+      }
+      bullets.push(`Variable schema drift: ${parts.join('; ')}.`);
+    }
+    if (safetyScoreDelta !== 0) {
+      bullets.push(
+        `Safety posture shifted ${safetyScoreDelta > 0 ? '+' : ''}${safetyScoreDelta} pts (target ${targetSafety.safetyScore}/100).`
+      );
+    }
+    if (policyScoreDelta !== 0) {
+      bullets.push(
+        `OPA policy alignment shifted ${policyScoreDelta > 0 ? '+' : ''}${policyScoreDelta}% (${targetPolicy.violations.length} active violation${targetPolicy.violations.length === 1 ? '' : 's'}).`
+      );
+    }
+    return bullets;
+  }, [
+    wordLevelSummary,
+    semanticSimilarity,
+    semanticCategoryCounts,
+    variableDrift,
+    safetyScoreDelta,
+    targetSafety.safetyScore,
+    policyScoreDelta,
+    targetPolicy.violations.length,
+  ]);
+
   const totalSemanticShifts = Object.values(semanticCategoryCounts).reduce((a, b) => a + b, 0);
 
   const springTransition = useMemo(
@@ -600,6 +665,32 @@ export const SemanticDiffViewer: React.FC<SemanticDiffViewerProps> = ({
                   .join(' ')}`.trim()}
           </div>
         </div>
+      </div>
+
+      {/* Semantic Change Summary Card */}
+      <div className="bg-slate-950/90 border border-cyan-900/50 rounded-xl px-4 py-3 shrink-0 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
+          <span className="font-bold text-cyan-300 flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>Semantic Change Summary</span>
+          </span>
+          <span className="tabular-nums text-[11px] flex items-center gap-2">
+            <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-800/70 text-emerald-300">
+              +{wordLevelSummary.addedTokens} tokens
+            </span>
+            <span className="px-2 py-0.5 rounded bg-rose-950/70 border border-rose-800/70 text-rose-300">
+              -{wordLevelSummary.removedTokens} tokens
+            </span>
+          </span>
+        </div>
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1 text-[11px] text-slate-300">
+          {semanticChangeBullets.map((bullet, idx) => (
+            <li key={idx} className="flex items-start gap-2">
+              <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-cyan-500/80 shrink-0" />
+              <span>{bullet}</span>
+            </li>
+          ))}
+        </ul>
       </div>
 
       {/* Interactive Semantic Category Filter Strip */}

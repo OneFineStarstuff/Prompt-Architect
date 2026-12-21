@@ -26,10 +26,11 @@ import {
   ScenarioVoiceCommander,
   VoiceWhatIfIntent,
 } from '../components/common/ScenarioVoiceCommander';
+import { MonteCarloStressTester } from '../components/ui/MonteCarloStressTester';
 
 export const ScenarioPlannerPage: React.FC = () => {
   const [activeSimulationMode, setActiveSimulationMode] = useState<
-    'risk-mitigation' | 'policy-propagation' | 'phase-transitions'
+    'risk-mitigation' | 'policy-propagation' | 'phase-transitions' | 'monte-carlo'
   >('risk-mitigation');
   const [selectedScenarioType, setSelectedScenarioType] = useState<string>('phase-transition');
 
@@ -216,10 +217,25 @@ export const ScenarioPlannerPage: React.FC = () => {
           <Compass className="w-4 h-4 text-indigo-300" />
           <span>Phase Transitions & Ω-GAR Dissolution Arc</span>
         </button>
+
+        <button
+          onClick={() => setActiveSimulationMode('monte-carlo')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl font-mono text-xs font-semibold transition-all cursor-pointer ${
+            activeSimulationMode === 'monte-carlo'
+              ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/30'
+              : 'bg-gray-900 text-gray-400 hover:text-gray-200 border border-gray-800'
+          }`}
+        >
+          <AlertTriangle className="w-4 h-4 text-rose-200" />
+          <span>Monte Carlo Extreme AGI Stress Test</span>
+        </button>
       </div>
 
       {/* MODE 0: D3.JS RISK MITIGATION SIMULATOR */}
       {activeSimulationMode === 'risk-mitigation' && <RiskMitigationSimulator />}
+
+      {/* MODE 0.5: MONTE CARLO STRESS TESTER */}
+      {activeSimulationMode === 'monte-carlo' && <MonteCarloStressTester />}
 
       {/* MODE 1: LIVE OPA/REGO POLICY CONSTRAINT SIMULATOR */}
       {activeSimulationMode === 'policy-propagation' && (
