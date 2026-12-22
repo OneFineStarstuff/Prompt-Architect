@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PersonaManager } from '../components/ui/PersonaManager';
 import { PromptAnalysisComponent } from '../components/ui/PromptAnalysisComponent';
 import { PromptTemplates } from '../components/ui/PromptTemplates';
@@ -105,7 +105,20 @@ import {
   exportSelectedTemplatesForVcs,
   TemplateExportFormat,
 } from '../utils/templateExport';
+import { PromptLinterPanel } from '../components/ui/PromptLinterPanel';
+import { PromptRefinementWizard } from '../components/ui/PromptRefinementWizard';
+import { GoldenBatchEvalHarness } from '../components/ui/GoldenBatchEvalHarness';
+import { SystemicRiskEvalRunner } from '../components/ui/SystemicRiskEvalRunner';
+import { SentinelRoadmapV24Panel } from '../components/ui/SentinelRoadmapV24Panel';
+import { ChainOfThoughtBuilder } from '../components/ui/ChainOfThoughtBuilder';
+import { DynamicTemplateBuilder } from '../components/ui/DynamicTemplateBuilder';
+import { TemplateMetadataSchemaEditor } from '../components/ui/TemplateMetadataSchemaEditor';
+import { EncryptedSubmissionExportCard } from '../components/ui/EncryptedSubmissionExportCard';
+import { AutomatedComplianceReviewPanel } from '../components/ui/AutomatedComplianceReviewPanel';
+import { CryptographicSealBadge } from '../components/ui/CryptographicSealBadge';
+import { lintPromptTemplate } from '../utils/promptLinter';
 import { usePersonas } from '../contexts/PersonaContext';
+import { useGovernance } from '../contexts/GovernanceContext';
 import {
   Code,
   Settings,
@@ -165,6 +178,8 @@ import {
   Loader2,
   KeyRound,
   PackageCheck,
+  Wand2,
+  Tag,
 } from 'lucide-react';
 import { useToast } from '../components/ui/Toast';
 import {
@@ -211,6 +226,109 @@ const DEFAULT_BRANCHES: PromptBranch[] = [
   { name: 'experimental-rag', description: 'Testing high-density OPA/NIST context injection', createdAt: Date.now() - 86400000 * 3 },
   { name: 'strict-safety', description: 'Mandatory negative constraints and zero-speculation bounds', createdAt: Date.now() - 86400000 * 2 },
 ];
+
+type PromptArchitectTabId =
+  | 'editor'
+  | 'split'
+  | 'preview'
+  | 'validation'
+  | 'dossier'
+  | 'diff'
+  | 'drift'
+  | 'batch'
+  | 'testbench'
+  | 'abtest'
+  | 'history'
+  | 'versions'
+  | 'safety'
+  | 'rag'
+  | 'audit'
+  | 'audit-log'
+  | 'security'
+  | 'library'
+  | 'variables'
+  | 'semantic-diff'
+  | 'export'
+  | 'quality'
+  | 'benchmark'
+  | 'analytics'
+  | 'template-metrics'
+  | 'sandbox'
+  | 'collab'
+  | 'timeline'
+  | 'policy'
+  | 'voice'
+  | 'cost'
+  | 'clusters'
+  | 'dependencies'
+  | 'audience'
+  | 'wizard'
+  | 'linter'
+  | 'golden-eval'
+  | 'risk-eval'
+  | 'ai-review'
+  | 'roadmap'
+  | 'cot-builder'
+  | 'dynamic-templates'
+  | 'metadata-schema';
+
+type PromptWorkspaceGroupId =
+  | 'author'
+  | 'testing'
+  | 'versions'
+  | 'governance'
+  | 'insights'
+  | 'workspace';
+
+interface PromptWorkspaceGroupDef {
+  id: PromptWorkspaceGroupId;
+  label: string;
+  defaultTab: PromptArchitectTabId;
+  tabs: PromptArchitectTabId[];
+}
+
+const PROMPT_WORKSPACE_GROUPS: PromptWorkspaceGroupDef[] = [
+  {
+    id: 'author',
+    label: 'Authoring',
+    defaultTab: 'editor',
+    tabs: ['editor', 'split', 'preview', 'variables', 'metadata-schema', 'cot-builder', 'dynamic-templates', 'wizard', 'library'],
+  },
+  {
+    id: 'testing',
+    label: 'Testing & Evaluation',
+    defaultTab: 'sandbox',
+    tabs: ['sandbox', 'linter', 'golden-eval', 'validation', 'quality', 'testbench', 'abtest', 'batch', 'benchmark'],
+  },
+  {
+    id: 'versions',
+    label: 'Versions & Diffs',
+    defaultTab: 'versions',
+    tabs: ['versions', 'diff', 'semantic-diff', 'timeline', 'history', 'voice'],
+  },
+  {
+    id: 'governance',
+    label: 'Governance & Compliance',
+    defaultTab: 'dossier',
+    tabs: ['dossier', 'ai-review', 'risk-eval', 'roadmap', 'rag', 'policy', 'audit', 'audit-log'],
+  },
+  {
+    id: 'insights',
+    label: 'Analytics',
+    defaultTab: 'analytics',
+    tabs: ['analytics', 'template-metrics', 'drift', 'safety', 'cost', 'clusters', 'dependencies', 'audience'],
+  },
+  {
+    id: 'workspace',
+    label: 'Export & Security',
+    defaultTab: 'export',
+    tabs: ['export', 'collab', 'security'],
+  },
+];
+
+const ALL_PA_TAB_IDS = new Set<PromptArchitectTabId>(
+  PROMPT_WORKSPACE_GROUPS.flatMap((g) => g.tabs)
+);
 
 const BLOG_IDEAS_EXAMPLE_VERSIONS: PromptVersion[] = [
   {
@@ -274,6 +392,8 @@ export const PromptArchitect: React.FC = () => {
   } = usePersonas();
   const activePersona = personas.find((p) => p.id === activePersonaId);
   const { addToast } = useToast();
+  const navigate = useNavigate();
+  const { promptArchitectTelemetry, updatePromptArchitectTelemetry } = useGovernance();
 
   const [promptText, setPromptText] = useState<string>(() => BLOG_IDEAS_EXAMPLE_VERSIONS[0].content);
   const [activeTemplateMeta, setActiveTemplateMeta] = useState<Partial<PromptTemplate> | null>(null);
@@ -548,13 +668,17 @@ export const PromptArchitect: React.FC = () => {
   const [usageEvents, setUsageEvents] = useState<StoredTemplateUsageEvent[]>(() =>
     loadTemplateUsageEvents()
   );
-  const [activeTab, setActiveTab] = useState<
-    'editor' | 'split' | 'preview' | 'validation' | 'dossier' | 'diff' | 'drift' | 'batch' | 'testbench' | 'abtest' | 'history' | 'versions' | 'safety' | 'rag' | 'audit' | 'audit-log' | 'security' | 'library' | 'variables' | 'semantic-diff' | 'export' | 'quality' | 'benchmark' | 'analytics' | 'template-metrics' | 'sandbox' | 'collab' | 'timeline' | 'policy' | 'voice' | 'cost' | 'clusters' | 'dependencies' | 'audience'
-  >('editor');
+  const [activeTab, setActiveTab] = useState<PromptArchitectTabId>('editor');
+  const [showMoreExportTools, setShowMoreExportTools] = useState<boolean>(false);
+
+  const activeWorkspaceGroup = React.useMemo<PromptWorkspaceGroupId>(() => {
+    const match = PROMPT_WORKSPACE_GROUPS.find((g) => g.tabs.includes(activeTab));
+    return match ? match.id : 'author';
+  }, [activeTab]);
 
   React.useEffect(() => {
     const tplId = searchParams.get('templateId');
-    const requestedTab = searchParams.get('tab');
+    const requestedTab = searchParams.get('tab') as PromptArchitectTabId | null;
     if (tplId) {
       const found = templates.find((t) => t.id === tplId);
       if (found) {
@@ -566,8 +690,14 @@ export const PromptArchitect: React.FC = () => {
         setActiveTab('editor');
       }
     }
-    if (requestedTab === 'audit-log' || requestedTab === 'diff' || requestedTab === 'versions' || requestedTab === 'validation') {
+    if (requestedTab && ALL_PA_TAB_IDS.has(requestedTab)) {
       setActiveTab(requestedTab);
+      if (requestedTab === 'rag') {
+        const sub = searchParams.get('sub');
+        if (sub === 'telemetry' || sub === 'docs') {
+          setRagSubTab(sub);
+        }
+      }
     }
   }, [searchParams, templates]);
   const [historySubTab, setHistorySubTab] = useState<'execution' | 'curated'>('execution');
@@ -1989,6 +2119,10 @@ export const PromptArchitect: React.FC = () => {
         details: `Exported signed OSCAL 1.1.2 JSON (score ${validationReport.complianceScore}/100, sha256=${canonicalSha256.slice(0, 12)}...).`,
       });
 
+      updatePromptArchitectTelemetry({
+        oscalExportCount: (promptArchitectTelemetry.oscalExportCount || 0) + 1,
+      });
+
       addToast(
         `Exported signed OSCAL 1.1.2 JSON (${enriched.length} template${enriched.length > 1 ? 's' : ''}, score ${validationReport.complianceScore}/100).`,
         validationReport.isValid ? 'success' : 'warning'
@@ -2139,6 +2273,10 @@ export const PromptArchitect: React.FC = () => {
         target: activeName,
         actor: activePersona?.name || 'Lead Prompt Architect',
         details: `Downloaded ${result.fileName} (${result.fileCount} files, score ${result.complianceScore}/100, sha256=${result.canonicalSha256.slice(0, 12)}...).`,
+      });
+
+      updatePromptArchitectTelemetry({
+        oscalExportCount: (promptArchitectTelemetry.oscalExportCount || 0) + 1,
       });
 
       addToast(
@@ -2627,645 +2765,864 @@ export const PromptArchitect: React.FC = () => {
     return colors[theme || 'cyan'] || colors.cyan;
   };
 
+  // Sync live PromptArchitect metrics to GovernanceContext for Risk Indices & Submission Packages
+  React.useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const safety = evaluatePromptSafety(promptText);
+      const opaPct = Math.round(regulatoryValidation.complianceScore);
+      const riskPenalty = Math.max(0, (100 - opaPct) * 0.00055 + (100 - safety.safetyScore) * 0.0003);
+      const predictedSSys = Number((0.038 + riskPenalty).toFixed(4));
+      const predictedGSri = Number((0.027 + riskPenalty * 0.78).toFixed(4));
+      updatePromptArchitectTelemetry({
+        activeTemplateId: resolvedActiveTemplate?.id || 'active-draft',
+        activeTemplateName: resolvedActiveTemplate?.name || 'Active System Prompt',
+        branch: currentBranch,
+        safetyScore: Math.round(safety.safetyScore),
+        opaPassPct: opaPct,
+        predictedSSys,
+        predictedGSri,
+        versionCount: versions.length,
+        jurisdictions: activeRegulatoryJurisdictions,
+      });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [
+    promptText,
+    resolvedActiveTemplate?.id,
+    resolvedActiveTemplate?.name,
+    currentBranch,
+    versions.length,
+    regulatoryValidation.complianceScore,
+    activeRegulatoryJurisdictions,
+    updatePromptArchitectTelemetry,
+  ]);
+
   return (
-    <div className="h-full flex flex-col space-y-4 max-w-[1600px] mx-auto pb-6">
-      {/* Top Bar with Title and Navigation Tabs */}
-      <div className="flex justify-between items-end flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-100 font-sans tracking-tight">
-            Advanced Prompt Architect
-          </h1>
-          <p className="text-sm text-slate-400 mt-0.5">
-            Design, govern, version, and batch test prompt templates with real-time compliance scoring.
-          </p>
-        </div>
+    <div className="h-full flex flex-col space-y-3 max-w-[1600px] mx-auto pb-6">
+      {/* Top Bar with Title, Governance Links, Branch Control & Focused 2-Tier Workspace Tabs */}
+      <div className="space-y-2.5">
+        <div className="flex justify-between items-start lg:items-center flex-wrap gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold text-slate-100 font-sans tracking-tight">
+              Advanced Prompt Architect
+            </h1>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Design, govern, sandbox-test, and package prompt templates with live GIEN telemetry coupling.
+            </p>
+          </div>
 
-        <div className="flex bg-slate-900 border border-slate-800 rounded-xl p-1 flex-wrap gap-1 items-center">
-          <button
-            onClick={() => setActiveTab('editor')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'editor' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Code className="w-3.5 h-3.5" /> Editor
-          </button>
-
-          <button
-            onClick={() => setActiveTab('split')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'split' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Side-by-side prompt editor and populated preview"
-          >
-            <Columns className="w-3.5 h-3.5" /> Split View
-          </button>
-
-          <button
-            onClick={() => setActiveTab('preview')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'preview' ? 'bg-slate-800 text-emerald-300 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Real-time populated preview with sample variables"
-          >
-            <Eye className="w-3.5 h-3.5" /> Live Preview
-          </button>
-
-          <button
-            onClick={() => setActiveTab('validation')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'validation' ? 'bg-slate-800 text-amber-300 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Analyze prompt ambiguity, missing context, and biased or loaded language"
-          >
-            <Scale className="w-3.5 h-3.5 text-amber-400" /> Prompt Validation
-          </button>
-
-          <button
-            onClick={() => setActiveTab('dossier')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'dossier' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Daily regulator-ready DevSecOps & AI Governance supervisory briefing (2026-2035)"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" /> Supervisory Dossier
-          </button>
-
-          <button
-            onClick={() => setActiveTab('diff')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'diff' ? 'bg-slate-800 text-indigo-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <SplitSquareVertical className="w-3.5 h-3.5" /> Visual Diff
-          </button>
-
-          <button
-            onClick={() => setActiveTab('batch')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'batch' ? 'bg-slate-800 text-fuchsia-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <BarChart2 className="w-3.5 h-3.5" /> Batch Runner
-          </button>
-
-          <button
-            onClick={() => setActiveTab('testbench')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'testbench' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <SplitSquareHorizontal className="w-3.5 h-3.5" /> Test Bench
-          </button>
-
-          <button
-            onClick={() => setActiveTab('abtest')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'abtest' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <SplitSquareHorizontal className="w-3.5 h-3.5" /> A/B Test
-          </button>
-
-          <button
-            onClick={() => setActiveTab('versions')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'versions' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <GitCommit className="w-3.5 h-3.5" /> Versions
-          </button>
-
-          <button
-            onClick={() => setActiveTab('timeline')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'timeline' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Visual scrubber timeline and Git-like line diff viewer"
-          >
-            <Clock className="w-3.5 h-3.5 text-emerald-400" /> Version Timeline
-          </button>
-
-          <button
-            onClick={() => setActiveTab('voice')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'voice' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Microphone-based voice annotations for spoken feedback and iteration reviews"
-          >
-            <Mic className="w-3.5 h-3.5 text-cyan-400" /> Voice Reviews
-          </button>
-
-          <button
-            onClick={() => setActiveTab('benchmark')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'benchmark' ? 'bg-slate-800 text-indigo-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Multi-LLM comparative benchmark suite for latency, cost, and quality"
-          >
-            <SplitSquareHorizontal className="w-3.5 h-3.5 text-indigo-400" /> Benchmark Suite
-          </button>
-
-          <button
-            onClick={() => setActiveTab('analytics')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'analytics' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Visualize token usage statistics and template frequency over time"
-          >
-            <BarChart2 className="w-3.5 h-3.5 text-cyan-400" /> Analytics
-          </button>
-
-          <button
-            onClick={() => setActiveTab('template-metrics')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'template-metrics'
-                ? 'bg-slate-800 text-emerald-300 shadow border border-emerald-500/30'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Per-template usage frequency and average response time sparkline telemetry"
-          >
-            <Activity className="w-3.5 h-3.5 text-emerald-400" /> TemplateMetrics
-          </button>
-
-          <button
-            onClick={() => setActiveTab('sandbox')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'sandbox' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Simulate how prompt edits affect GIEN compliance scores via OPA Rego before committing"
-          >
-            <FlaskConical className="w-3.5 h-3.5 text-amber-400" /> Impact Sandbox
-          </button>
-
-          <button
-            onClick={() => setActiveTab('collab')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'collab' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Real-time multi-user shared prompt editing with Socket.IO cursor tracking"
-          >
-            <Users className="w-3.5 h-3.5 text-emerald-400" /> Shared Workspace
-          </button>
-
-          <button
-            onClick={() => setActiveTab('cost')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'cost' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Token Cost Calculator and Operational Expenditure Forecaster"
-          >
-            <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Cost Forecaster
-          </button>
-
-          <button
-            onClick={() => setActiveTab('clusters')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'clusters' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="NLP TF-IDF semantic clustering visualization and overlap detection"
-          >
-            <Network className="w-3.5 h-3.5 text-cyan-400" /> Semantic Clusters
-          </button>
-
-          <button
-            onClick={() => setActiveTab('dependencies')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'dependencies' ? 'bg-slate-800 text-indigo-300 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Visualize template-to-variable and external RAG knowledge source dependencies for update impact analysis"
-          >
-            <Network className="w-3.5 h-3.5 text-indigo-400" /> Dependency Map
-          </button>
-
-          <button
-            onClick={() => setActiveTab('audience')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'audience' ? 'bg-slate-800 text-indigo-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Primary target audience matrix and strategic operational use cases"
-          >
-            <Users className="w-3.5 h-3.5 text-indigo-400" /> Audience &amp; Use Cases
-          </button>
-
-          <button
-            onClick={() => setActiveTab('policy')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'policy' ? 'bg-slate-800 text-purple-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Simulate hypothetical regulatory policies and measure compliance drift"
-          >
-            <Sliders className="w-3.5 h-3.5 text-purple-400" /> Policy Simulator
-          </button>
-
-          <button
-            onClick={() => setActiveTab('quality')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'quality' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Evaluate clarity, specificity, and completeness heuristics with signed PDF export"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400" /> Quality Evaluator
-          </button>
-
-          <button
-            onClick={() => setActiveTab('drift')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'drift' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Track prompt drift and response consistency over time with Recharts"
-          >
-            <TrendingUp className="w-3.5 h-3.5 text-amber-400" /> Prompt Drift
-          </button>
-
-          <button
-            onClick={() => setActiveTab('safety')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'safety' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Visualize Safety Score performance trajectory over time with Recharts"
-          >
-            <Activity className="w-3.5 h-3.5 text-cyan-400" /> Safety Trajectory
-          </button>
-
-          <button
-            onClick={() => setActiveTab('history')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors ${
-              activeTab === 'history' ? 'bg-slate-800 text-fuchsia-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" /> History ({history.length})
-          </button>
-
-          <button
-            onClick={() => setActiveTab('audit')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'audit' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Automated regulatory compliance audit against NIST AI RMF and ISO/IEC 42001"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            <span>NIST/ISO Audit</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('audit-log')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'audit-log' ? 'bg-slate-800 text-emerald-300 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Tamper-proof SEC Rule 17a-4(f) governance audit ledger for template edits and deployments"
-          >
-            <Lock className="w-3.5 h-3.5 text-emerald-400" />
-            <span>SEC 17a-4 Audit Log ({governanceAuditLog.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('security')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'security' ? 'bg-slate-800 text-amber-300 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Manage automated API key rotation schedules and cryptographic audit trails"
-          >
-            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-            <span>Security Settings</span>
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('rag');
-              setRagSubTab('docs');
-            }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'rag' && ragSubTab === 'docs'
-                ? 'bg-slate-800 text-emerald-400 shadow'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Link and inspect RAG documentation policies (NIST profiles, OPA Rego rules, ISO specs)"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-emerald-400" />
-            <span>RAG Context</span>
-            <span
-              className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-bold tabular-nums ${
-                isRAGEnabled
-                  ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
-                  : 'bg-slate-800 text-slate-400'
-              }`}
-            >
-              {isRAGEnabled ? `${linkedRAGDocIds.length} linked` : 'OFF'}
-            </span>
-          </button>
-
-          <button
-            onClick={() => {
-              setActiveTab('rag');
-              setRagSubTab('telemetry');
-            }}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              activeTab === 'rag' && ragSubTab === 'telemetry'
-                ? 'bg-slate-800 text-cyan-400 shadow'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Open RAGHealthMonitor visualizing retrieval latency, chunk quality, and source attribution accuracy"
-          >
-            <Activity className="w-3.5 h-3.5 text-cyan-400" />
-            <span>RAG Health</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('library')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'library' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Prompt Template Manager: save, organize in categories, preview live {{variables}}, and load regulatory compliance prompt structures"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-amber-400" />
-            <span>Template Manager</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowVoiceModal(true)}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-gradient-to-r from-rose-950/70 to-purple-950/70 hover:from-rose-900 hover:to-purple-900 text-rose-300 border border-rose-800/80 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Use Web Speech API voice-to-text to dictate and generate prompt templates"
-          >
-            <Mic className="w-3.5 h-3.5 text-rose-400" />
-            <span>Voice Dictate</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('variables')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'variables' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Library of reusable dynamic prompt variables"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Variables</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('semantic-diff')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'semantic-diff' ? 'bg-slate-800 text-purple-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Semantic & Syntactic branch comparison engine"
-          >
-            <SplitSquareVertical className="w-3.5 h-3.5 text-purple-400" />
-            <span>Semantic Diff</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('export')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-              activeTab === 'export' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="Export selected prompt templates in JSON or YAML for external version control, plus regulator PDF/OPA bundles"
-          >
-            <Download className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Export (JSON/YAML)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowPipelineExportModal(true);
-              void recordGovernanceAuditEvent({
-                eventType: 'REGULATORY_DEPLOYMENT',
-                actor: activePersona?.name || 'Lead Prompt Architect',
-                targetId: resolvedActiveTemplate?.id || 'cicd-pipeline',
-                targetName: resolvedActiveTemplate?.name || 'CI/CD Pipeline Export',
-                jurisdictions: resolvedActiveTemplate?.jurisdictions || ['SEC-17A-4'],
-                summary: `Initiated structured CI/CD regulatory deployment bundle export on branch "${currentBranch}".`,
-              });
-            }}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-cyan-950/70 hover:bg-cyan-900/80 text-cyan-300 border border-cyan-800 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Export versioned prompt templates as structured JSON or YAML for CI/CD pipelines"
-          >
-            <FileCode className="w-3.5 h-3.5 text-cyan-400" />
-            <span>CI/CD Export</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setShowSignedZipModal(true);
-              void recordGovernanceAuditEvent({
-                eventType: 'REGULATORY_DEPLOYMENT',
-                actor: activePersona?.name || 'Lead Prompt Architect',
-                targetId: 'signed-zip-mesh-bundle',
-                targetName: `Cross-Mesh Signed ZIP (${templates.length} templates)`,
-                jurisdictions: resolvedActiveTemplate?.jurisdictions || ['EU-AI-ACT', 'DORA', 'SEC-17A-4'],
-                summary: `Opened & staged cryptographically signed cross-mesh ZIP deployment archive (${templates.length} templates).`,
-              });
-            }}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-800 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Preview archive structure & export cryptographically signed ZIP bundle"
-          >
-            <Archive className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Signed ZIP Bundle</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportSignedJsonLd}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-800 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Export active template as an ECDSA P-256 signed .signed.jsonld file"
-          >
-            <FileSignature className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Signed JSON-LD</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              void handleExportSelectedTemplatesOscalJson([
-                {
-                  ...(resolvedActiveTemplate || {}),
-                  name:
-                    activeTemplateMeta?.name ||
-                    resolvedActiveTemplate?.name ||
-                    (activePersona?.name ? `${activePersona.name} Prompt Template` : 'Enterprise Prompt Template'),
-                  draftContent: promptText,
-                  versions: versions.slice(0, 10),
-                },
-              ])
-            }
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-cyan-950/70 hover:bg-cyan-900/80 text-cyan-200 border border-cyan-800 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Export active template as a signed NIST OSCAL 1.1.2 JSON artifact for external audit readiness"
-          >
-            <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Signed OSCAL JSON</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleOneClickRegulatorOscalPackage()}
-            disabled={isExportingOscalPackage}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white border border-emerald-400/50 shadow-sm whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-            title="One-click regulator audit submission package: OSCAL 1.1.2 component-definition + assessment-results + OPA-Rego evaluation + SEC 17a-4 audit chain (.zip)"
-          >
-            {isExportingOscalPackage ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <PackageCheck className="w-3.5 h-3.5" />
-            )}
-            <span>{isExportingOscalPackage ? 'Packaging OSCAL...' : 'One-Click OSCAL Package'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => jsonLdFileInputRef.current?.click()}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Import and cryptographically verify a .signed.jsonld prompt template"
-          >
-            <Upload className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Import JSON-LD</span>
-          </button>
-          <input
-            ref={jsonLdFileInputRef}
-            type="file"
-            accept=".jsonld,.json,application/ld+json,application/json"
-            onChange={handleImportSignedJsonLd}
-            className="hidden"
-          />
-
-          <div className="h-4 w-px bg-slate-800 mx-1 hidden sm:block" />
-
-          {/* Git Branch Selector & Sandbox Engine */}
-          <div className="relative">
+          <div className="flex items-center flex-wrap gap-2">
+            {/* Live GIEN Governance Bridge Links */}
             <button
               type="button"
-              onClick={() => setIsBranchDropdownOpen(!isBranchDropdownOpen)}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 border transition-all ${
-                currentBranch === 'main'
-                  ? 'bg-slate-850 hover:bg-slate-800 text-emerald-400 border-emerald-800/80 shadow-xs'
-                  : 'bg-amber-950/80 hover:bg-amber-900 text-amber-300 border-amber-600/80 shadow-md animate-pulse'
-              }`}
-              title="Current Prompt Branch: Switch branches or create experimental variations"
+              onClick={() => navigate('/risk-indices')}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-indigo-300 border border-indigo-800/70 transition-colors cursor-pointer whitespace-nowrap shrink-0 tabular-nums"
+              title="Inspect how active prompt safety and OPA drift couple into GIEN S_sys and G-SRI"
             >
-              <GitBranch className="w-3.5 h-3.5" />
-              <span>{currentBranch}</span>
-              {currentBranch === 'main' ? (
-                <span className="text-[10px] text-emerald-400/90 font-mono font-normal flex items-center gap-0.5">
-                  <Lock className="w-2.5 h-2.5" /> prod
-                </span>
-              ) : (
-                <span className="text-[10px] text-amber-300 font-bold px-1 rounded bg-amber-900/80 border border-amber-600/60">
-                  exp
-                </span>
-              )}
-              <ChevronDown className="w-3 h-3 text-slate-400" />
+              <Activity className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Risk Indices ({promptArchitectTelemetry.predictedSSys.toFixed(3)})</span>
+              <ArrowRight className="w-3 h-3" />
             </button>
 
-            {isBranchDropdownOpen && (
-              <div className="absolute right-0 mt-1 w-72 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl z-50 p-2.5 space-y-1.5 font-mono text-xs">
-                <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-slate-400 font-bold flex items-center justify-between border-b border-slate-800 pb-1.5">
-                  <span>Prompt Branches</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsBranchDropdownOpen(false);
-                      setShowNewBranchModal(true);
-                    }}
-                    className="text-cyan-400 hover:text-cyan-300 flex items-center gap-0.5"
-                  >
-                    <Plus className="w-3 h-3" /> New Branch
-                  </button>
-                </div>
+            <button
+              type="button"
+              onClick={() => navigate('/submission-packages')}
+              className="px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 text-emerald-300 border border-emerald-800/70 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Open Regulator Submission Package Builder with synced PromptArchitect versions & OSCAL evidence"
+            >
+              <PackageCheck className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Submission Packages</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
 
-                <div className="max-h-48 overflow-y-auto space-y-1">
-                  {branches.map((b) => (
-                    <button
-                      key={b.name}
-                      type="button"
-                      onClick={() => handleSwitchBranch(b.name)}
-                      className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors ${
-                        currentBranch === b.name
-                          ? 'bg-cyan-950 text-cyan-300 font-bold border border-cyan-800/80'
-                          : 'text-slate-300 hover:bg-slate-800/80'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 truncate">
-                        {b.name === 'main' ? (
-                          <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        ) : (
-                          <FlaskConical className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                        )}
-                        <div className="truncate">
-                          <div className="truncate">{b.name}</div>
-                          {b.description && (
-                            <div className="text-[10px] text-slate-500 truncate font-sans">
-                              {b.description}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                      {currentBranch === b.name && (
-                        <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-                      )}
-                    </button>
-                  ))}
-                </div>
+            {/* Git Branch Selector */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsBranchDropdownOpen(!isBranchDropdownOpen)}
+                className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 border transition-all ${
+                  currentBranch === 'main'
+                    ? 'bg-slate-900 hover:bg-slate-800 text-emerald-400 border-emerald-800/80 shadow-xs'
+                    : 'bg-amber-950/80 hover:bg-amber-900 text-amber-300 border-amber-600/80 shadow-md animate-pulse'
+                }`}
+                title="Current Prompt Branch: Switch branches or create experimental variations"
+              >
+                <GitBranch className="w-3.5 h-3.5" />
+                <span>{currentBranch}</span>
+                {currentBranch === 'main' ? (
+                  <span className="text-[10px] text-emerald-400/90 font-mono font-normal flex items-center gap-0.5">
+                    <Lock className="w-2.5 h-2.5" /> prod
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-amber-300 font-bold px-1 rounded bg-amber-900/80 border border-amber-600/60">
+                    exp
+                  </span>
+                )}
+                <ChevronDown className="w-3 h-3 text-slate-400" />
+              </button>
 
-                {currentBranch !== 'main' && (
-                  <div className="pt-2 border-t border-slate-800 flex flex-col gap-1">
+              {isBranchDropdownOpen && (
+                <div className="absolute right-0 mt-1 w-72 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl z-50 p-2.5 space-y-1.5 font-mono text-xs">
+                  <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-slate-400 font-bold flex items-center justify-between border-b border-slate-800 pb-1.5">
+                    <span>Prompt Branches</span>
                     <button
                       type="button"
                       onClick={() => {
                         setIsBranchDropdownOpen(false);
-                        setShowMergeModal(true);
+                        setShowNewBranchModal(true);
                       }}
-                      className="w-full text-left px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/80 flex items-center gap-1.5 font-bold transition-colors"
+                      className="text-cyan-400 hover:text-cyan-300 flex items-center gap-0.5"
                     >
-                      <GitMerge className="w-3.5 h-3.5" />
-                      <span>Merge "{currentBranch}" into Main</span>
+                      <Plus className="w-3 h-3" /> New Branch
                     </button>
                   </div>
-                )}
-              </div>
-            )}
+
+                  <div className="max-h-48 overflow-y-auto space-y-1">
+                    {branches.map((b) => (
+                      <button
+                        key={b.name}
+                        type="button"
+                        onClick={() => handleSwitchBranch(b.name)}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg flex items-center justify-between transition-colors ${
+                          currentBranch === b.name
+                            ? 'bg-cyan-950 text-cyan-300 font-bold border border-cyan-800/80'
+                            : 'text-slate-300 hover:bg-slate-800/80'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 truncate">
+                          {b.name === 'main' ? (
+                            <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          ) : (
+                            <FlaskConical className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                          )}
+                          <div className="truncate">
+                            <div className="truncate">{b.name}</div>
+                            {b.description && (
+                              <div className="text-[10px] text-slate-500 truncate font-sans">
+                                {b.description}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        {currentBranch === b.name && (
+                          <Check className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+
+                  {currentBranch !== 'main' && (
+                    <div className="pt-2 border-t border-slate-800 flex flex-col gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsBranchDropdownOpen(false);
+                          setShowMergeModal(true);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg bg-emerald-950/70 hover:bg-emerald-900 text-emerald-300 border border-emerald-800/80 flex items-center gap-1.5 font-bold transition-colors"
+                      >
+                        <GitMerge className="w-3.5 h-3.5" />
+                        <span>Merge &ldquo;{currentBranch}&rdquo; into Main</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void handleOneClickRegulatorOscalPackage()}
+              disabled={isExportingOscalPackage}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white border border-emerald-400/50 shadow-sm whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+              title="One-click regulator audit submission package: OSCAL 1.1.2 + OPA-Rego + SEC 17a-4 audit chain (.zip)"
+            >
+              {isExportingOscalPackage ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <PackageCheck className="w-3.5 h-3.5" />
+              )}
+              <span>{isExportingOscalPackage ? 'Packaging OSCAL...' : 'One-Click OSCAL Package'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleGenerateComplianceReport}
+              className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors bg-emerald-700 hover:bg-emerald-600 text-white shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
+              title="Aggregate current template version, SEC 17a-4 audit logs, and benchmark results into a regulatory PDF"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Compliance PDF</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowMoreExportTools((prev) => !prev)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                showMoreExportTools
+                  ? 'bg-slate-800 text-cyan-300 border-cyan-700'
+                  : 'bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-700'
+              }`}
+              title="Toggle additional export, voice dictation, and JSON-LD signing actions"
+            >
+              <Download className="w-3.5 h-3.5 text-cyan-400" />
+              <span>More Actions</span>
+              <ChevronDown className={`w-3 h-3 transition-transform ${showMoreExportTools ? 'rotate-180' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Tier 1: 6 Focused Primary Workspace Groups */}
+        <div className="bg-slate-900 border border-slate-800 rounded-xl p-1.5 space-y-1.5">
+          <div className="flex flex-wrap items-center gap-1">
+            {PROMPT_WORKSPACE_GROUPS.map((group) => {
+              const isGroupActive = activeWorkspaceGroup === group.id;
+              return (
+                <button
+                  key={group.id}
+                  type="button"
+                  onClick={() => {
+                    if (!group.tabs.includes(activeTab)) {
+                      setActiveTab(group.defaultTab);
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    isGroupActive
+                      ? 'bg-cyan-600 text-white shadow-sm'
+                      : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{group.label}</span>
+                  <span
+                    className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded ${
+                      isGroupActive ? 'bg-cyan-700/80 text-cyan-100' : 'bg-slate-950 text-slate-400'
+                    }`}
+                  >
+                    {group.tabs.length}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          <div className="h-4 w-px bg-slate-800 mx-1 hidden sm:block" />
+          {/* Tier 2: Contextual Sub-Tabs for the Active Group */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 px-1">
+            <div className="flex flex-wrap items-center gap-1">
+              {activeWorkspaceGroup === 'author' && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('editor')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'editor' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Code className="w-3.5 h-3.5" /> Editor
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('split')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'split' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Columns className="w-3.5 h-3.5" /> Split View
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('preview')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'preview' ? 'bg-slate-800 text-emerald-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Eye className="w-3.5 h-3.5" /> Live Preview
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('variables')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'variables' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-400" /> Variables
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('metadata-schema')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'metadata-schema' ? 'bg-slate-800 text-emerald-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Tag className="w-3.5 h-3.5 text-emerald-400" /> Metadata &amp; Tags
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('cot-builder')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'cot-builder' ? 'bg-slate-800 text-cyan-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <GitBranch className="w-3.5 h-3.5 text-cyan-400" /> CoT Builder
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('dynamic-templates')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'dynamic-templates' ? 'bg-slate-800 text-amber-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" /> Dynamic Templates
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('wizard')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'wizard' ? 'bg-slate-800 text-violet-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-violet-400" /> Refinement Wizard
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('library')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'library' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-amber-400" /> Template Manager
+                  </button>
+                </>
+              )}
 
-          {/* Download as JSON */}
-          <button
-            onClick={handleDownloadTemplateJSON}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 whitespace-nowrap shrink-0"
-            title="Download complete template configuration as JSON"
-          >
-            <FileJson className="w-3.5 h-3.5 text-indigo-400" />
-            <span>Download JSON</span>
-          </button>
+              {activeWorkspaceGroup === 'testing' && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('sandbox')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'sandbox' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <FlaskConical className="w-3.5 h-3.5 text-amber-400" /> Impact &amp; AI Sandbox
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('linter')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'linter' ? 'bg-slate-800 text-cyan-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-cyan-400" /> Prompt Linter
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('golden-eval')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'golden-eval' ? 'bg-slate-800 text-emerald-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <FlaskConical className="w-3.5 h-3.5 text-emerald-400" /> Golden Suite (52+)
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('validation')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'validation' ? 'bg-slate-800 text-amber-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Scale className="w-3.5 h-3.5 text-amber-400" /> Prompt Validation
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('quality')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'quality' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-cyan-400" /> Quality Evaluator
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('testbench')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'testbench' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <SplitSquareHorizontal className="w-3.5 h-3.5" /> Test Bench
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('abtest')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'abtest' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <SplitSquareHorizontal className="w-3.5 h-3.5" /> A/B Test
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('batch')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'batch' ? 'bg-slate-800 text-fuchsia-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <BarChart2 className="w-3.5 h-3.5" /> Batch Runner
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('benchmark')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'benchmark' ? 'bg-slate-800 text-indigo-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <SplitSquareHorizontal className="w-3.5 h-3.5 text-indigo-400" /> Benchmark Suite
+                  </button>
+                </>
+              )}
 
-          <button
-            type="button"
-            onClick={() => void handleExportFullJsonBackupArchive()}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors text-amber-200 hover:text-white bg-amber-950/70 hover:bg-amber-900 border border-amber-800/80 whitespace-nowrap shrink-0 cursor-pointer"
-            title="Export all saved workspace templates, predefined library templates, refined prompts, and version snapshots to a single SHA-256 verified JSON backup archive"
-          >
-            <Archive className="w-3.5 h-3.5 text-amber-400" />
-            <span>Backup All JSON</span>
-          </button>
+              {activeWorkspaceGroup === 'versions' && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('versions')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'versions' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <GitCommit className="w-3.5 h-3.5" /> Versions
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('diff')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'diff' ? 'bg-slate-800 text-indigo-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <SplitSquareVertical className="w-3.5 h-3.5" /> Visual Diff
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('semantic-diff')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'semantic-diff' ? 'bg-slate-800 text-purple-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <SplitSquareVertical className="w-3.5 h-3.5 text-purple-400" /> Semantic Diff
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('timeline')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'timeline' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5 text-emerald-400" /> Version Timeline
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('history')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'history' ? 'bg-slate-800 text-fuchsia-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <History className="w-3.5 h-3.5" /> History ({history.length})
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('voice')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'voice' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Mic className="w-3.5 h-3.5 text-cyan-400" /> Voice Reviews
+                  </button>
+                </>
+              )}
 
-          <button
-            onClick={handleExportPDF}
-            className="px-2.5 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors text-slate-300 hover:text-cyan-300 bg-slate-800 hover:bg-slate-750 whitespace-nowrap shrink-0"
-            title="Export formal PDF specification"
-          >
-            <FileText className="w-3.5 h-3.5 text-cyan-400" />
-            <span>PDF</span>
-          </button>
+              {activeWorkspaceGroup === 'governance' && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('dossier')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'dossier' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" /> Supervisory Dossier
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('ai-review')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'ai-review' ? 'bg-slate-800 text-rose-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5 text-rose-400" /> AI Review
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('risk-eval')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'risk-eval' ? 'bg-slate-800 text-cyan-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5 text-cyan-400" /> Risk Eval Runner
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('roadmap')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'roadmap' ? 'bg-slate-800 text-violet-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-violet-400" /> v2.4 Roadmap
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveTab('rag');
+                      setRagSubTab('docs');
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'rag' && ragSubTab === 'docs' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-emerald-400" /> RAG Context ({isRAGEnabled ? `${linkedRAGDocIds.length}` : 'OFF'})
+                  </button>
+                  <button
+                    onClick={() => {
+                      setActiveTab('rag');
+                      setRagSubTab('telemetry');
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'rag' && ragSubTab === 'telemetry' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5 text-cyan-400" /> RAG Health
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('policy')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'policy' ? 'bg-slate-800 text-purple-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-purple-400" /> Policy Simulator
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('audit')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'audit' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" /> NIST/ISO Audit
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('audit-log')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'audit-log' ? 'bg-slate-800 text-emerald-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Lock className="w-3.5 h-3.5 text-emerald-400" /> SEC 17a-4 Audit Log ({governanceAuditLog.length})
+                  </button>
+                </>
+              )}
 
-          <button
-            type="button"
-            onClick={handleGenerateComplianceReport}
-            className="px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
-            title="Aggregate current template version, SEC 17a-4 audit logs, and benchmark results into a regulatory PDF"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Generate Compliance Report</span>
-          </button>
+              {activeWorkspaceGroup === 'insights' && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('analytics')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'analytics' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <BarChart2 className="w-3.5 h-3.5 text-cyan-400" /> Analytics
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('template-metrics')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'template-metrics' ? 'bg-slate-800 text-emerald-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5 text-emerald-400" /> Template Metrics
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('drift')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'drift' ? 'bg-slate-800 text-amber-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <TrendingUp className="w-3.5 h-3.5 text-amber-400" /> Prompt Drift
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('safety')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'safety' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Activity className="w-3.5 h-3.5 text-cyan-400" /> Safety Trajectory
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('cost')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'cost' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <DollarSign className="w-3.5 h-3.5 text-emerald-400" /> Cost Forecaster
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('clusters')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'clusters' ? 'bg-slate-800 text-cyan-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Network className="w-3.5 h-3.5 text-cyan-400" /> Semantic Clusters
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('dependencies')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'dependencies' ? 'bg-slate-800 text-indigo-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Network className="w-3.5 h-3.5 text-indigo-400" /> Dependency Map
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('audience')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'audience' ? 'bg-slate-800 text-indigo-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5 text-indigo-400" /> Audience &amp; Use Cases
+                  </button>
+                </>
+              )}
+
+              {activeWorkspaceGroup === 'workspace' && (
+                <>
+                  <button
+                    onClick={() => setActiveTab('export')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'export' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Download className="w-3.5 h-3.5 text-emerald-400" /> Export (JSON/YAML)
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('collab')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'collab' ? 'bg-slate-800 text-emerald-400 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5 text-emerald-400" /> Shared Workspace
+                  </button>
+                  <button
+                    onClick={() => setActiveTab('security')}
+                    className={`px-2.5 py-1 rounded-md text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                      activeTab === 'security' ? 'bg-slate-800 text-amber-300 shadow' : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" /> Security Settings
+                  </button>
+                </>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400 tabular-nums">
+              <span>
+                Safety: <strong className={promptArchitectTelemetry.safetyScore >= 85 ? 'text-emerald-400' : 'text-amber-300'}>{promptArchitectTelemetry.safetyScore}/100</strong>
+              </span>
+              <span className="text-slate-700">&middot;</span>
+              <span>
+                OPA: <strong className="text-cyan-300">{promptArchitectTelemetry.opaPassPct}%</strong>
+              </span>
+              <span className="text-slate-700">&middot;</span>
+              <button
+                type="button"
+                onClick={() => setShowVoiceModal(true)}
+                className="px-2 py-0.5 rounded bg-rose-950/70 hover:bg-rose-900 text-rose-300 border border-rose-800/70 flex items-center gap-1 cursor-pointer"
+                title="Voice-to-Text prompt dictation"
+              >
+                <Mic className="w-3 h-3" />
+                <span>Voice</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Expandable Secondary Export & Signing Action Tray */}
+          {showMoreExportTools && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80 px-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPipelineExportModal(true);
+                  void recordGovernanceAuditEvent({
+                    eventType: 'REGULATORY_DEPLOYMENT',
+                    actor: activePersona?.name || 'Lead Prompt Architect',
+                    targetId: resolvedActiveTemplate?.id || 'cicd-pipeline',
+                    targetName: resolvedActiveTemplate?.name || 'CI/CD Pipeline Export',
+                    jurisdictions: resolvedActiveTemplate?.jurisdictions || ['SEC-17A-4'],
+                    summary: `Initiated structured CI/CD regulatory deployment bundle export on branch "${currentBranch}".`,
+                  });
+                }}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-cyan-950/70 hover:bg-cyan-900/80 text-cyan-300 border border-cyan-800 cursor-pointer"
+              >
+                <FileCode className="w-3.5 h-3.5 text-cyan-400" />
+                <span>CI/CD Export</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSignedZipModal(true);
+                  void recordGovernanceAuditEvent({
+                    eventType: 'REGULATORY_DEPLOYMENT',
+                    actor: activePersona?.name || 'Lead Prompt Architect',
+                    targetId: 'signed-zip-mesh-bundle',
+                    targetName: `Cross-Mesh Signed ZIP (${templates.length} templates)`,
+                    jurisdictions: resolvedActiveTemplate?.jurisdictions || ['EU-AI-ACT', 'DORA', 'SEC-17A-4'],
+                    summary: `Opened & staged cryptographically signed cross-mesh ZIP deployment archive (${templates.length} templates).`,
+                  });
+                }}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-emerald-950/70 hover:bg-emerald-900/80 text-emerald-300 border border-emerald-800 cursor-pointer"
+              >
+                <Archive className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Signed ZIP Bundle</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportSignedJsonLd}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-indigo-950/70 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-800 cursor-pointer"
+              >
+                <FileSignature className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Signed JSON-LD</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  void handleExportSelectedTemplatesOscalJson([
+                    {
+                      ...(resolvedActiveTemplate || {}),
+                      name:
+                        activeTemplateMeta?.name ||
+                        resolvedActiveTemplate?.name ||
+                        (activePersona?.name ? `${activePersona.name} Prompt Template` : 'Enterprise Prompt Template'),
+                      draftContent: promptText,
+                      versions: versions.slice(0, 10),
+                    },
+                  ])
+                }
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-cyan-950/70 hover:bg-cyan-900/80 text-cyan-200 border border-cyan-800 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Signed OSCAL JSON</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => jsonLdFileInputRef.current?.click()}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Import JSON-LD</span>
+              </button>
+              <input
+                ref={jsonLdFileInputRef}
+                type="file"
+                accept=".jsonld,.json,application/ld+json,application/json"
+                onChange={handleImportSignedJsonLd}
+                className="hidden"
+              />
+
+              <button
+                onClick={handleDownloadTemplateJSON}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-750 cursor-pointer"
+              >
+                <FileJson className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Download JSON</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleExportFullJsonBackupArchive()}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 text-amber-200 hover:text-white bg-amber-950/70 hover:bg-amber-900 border border-amber-800/80 cursor-pointer"
+              >
+                <Archive className="w-3.5 h-3.5 text-amber-400" />
+                <span>Backup All JSON</span>
+              </button>
+
+              <button
+                onClick={handleExportPDF}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 text-slate-300 hover:text-cyan-300 bg-slate-800 hover:bg-slate-750 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Spec PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const bundleTargets =
+                    templates.length > 0
+                      ? templates
+                      : [
+                          {
+                            ...(resolvedActiveTemplate || {}),
+                            name: resolvedActiveTemplate?.name || 'Active Prompt Template',
+                            draftContent: promptText,
+                            versions: versions.slice(0, 10),
+                          },
+                        ];
+                  void handleExportSelectedTemplatesOscalZip(bundleTargets);
+                }}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-emerald-900/70 hover:bg-emerald-800 text-emerald-200 border border-emerald-700 cursor-pointer"
+              >
+                <PackageCheck className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Export All OSCAL Sealed ({Math.max(1, templates.length)})</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('semantic-diff')}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-purple-950/70 hover:bg-purple-900 text-purple-200 border border-purple-700 cursor-pointer"
+              >
+                <SplitSquareVertical className="w-3.5 h-3.5 text-purple-400" />
+                <span>Open Semantic Diff</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  const lint = lintPromptTemplate(promptText);
+                  const payload = {
+                    schema: 'sentinel.prompt-analytics-bundle/v2.4',
+                    exportedAt: new Date().toISOString(),
+                    templateName: resolvedActiveTemplate?.name || 'Active Draft',
+                    branch: currentBranch,
+                    promptContent: promptText,
+                    telemetry: promptArchitectTelemetry,
+                    lintReport: {
+                      score: lint.score,
+                      estimatedTokens: lint.estimatedTokens,
+                      estimatedWasteTokens: lint.estimatedWasteTokens,
+                      criticalCount: lint.criticalCount,
+                      warningCount: lint.warningCount,
+                      infoCount: lint.infoCount,
+                      variablesDetected: lint.variablesDetected,
+                    },
+                    versionCount: versions.length,
+                  };
+                  const raw = JSON.stringify(payload, null, 2);
+                  const enc = new TextEncoder().encode(raw);
+                  const hashBuf = await crypto.subtle.digest('SHA-256', enc);
+                  const sha256 = Array.from(new Uint8Array(hashBuf))
+                    .map((b) => b.toString(16).padStart(2, '0'))
+                    .join('');
+                  const sealed = {
+                    ...payload,
+                    cryptographicSeal: {
+                      algorithm: 'SHA-256',
+                      digest: sha256,
+                      sealedBy: activePersona?.name || 'Lead Prompt Architect',
+                    },
+                  };
+                  const blob = new Blob([JSON.stringify(sealed, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${(resolvedActiveTemplate?.name || 'active-prompt')
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, '-')}.signed.analytics.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  void recordGovernanceAuditEvent({
+                    eventType: 'REGULATORY_DEPLOYMENT',
+                    actor: activePersona?.name || 'Lead Prompt Architect',
+                    targetId: sha256.slice(0, 12),
+                    targetName: `Signed Analytics Bundle (${resolvedActiveTemplate?.name || 'Active Draft'})`,
+                    jurisdictions: resolvedActiveTemplate?.jurisdictions || ['SEC-17A-4', 'EU-AI-ACT'],
+                    summary: `Exported signed JSON analytics bundle (SHA-256 ${sha256.slice(0, 12)}..., lint ${lint.score}/100).`,
+                  });
+                  addToast('Downloaded cryptographically sealed analytics JSON bundle.', 'success');
+                }}
+                className="px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-cyan-200 border border-cyan-800 cursor-pointer"
+              >
+                <FileSignature className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Signed Analytics JSON</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -3290,7 +3647,16 @@ export const PromptArchitect: React.FC = () => {
           activeTab !== 'analytics' &&
           activeTab !== 'template-metrics' &&
           activeTab !== 'sandbox' &&
-          activeTab !== 'collab' && (
+          activeTab !== 'collab' &&
+          activeTab !== 'wizard' &&
+          activeTab !== 'linter' &&
+          activeTab !== 'golden-eval' &&
+          activeTab !== 'risk-eval' &&
+          activeTab !== 'ai-review' &&
+          activeTab !== 'roadmap' &&
+          activeTab !== 'cot-builder' &&
+          activeTab !== 'dynamic-templates' &&
+          activeTab !== 'metadata-schema' && (
             <div className="w-full lg:w-[360px] shrink-0 flex flex-col gap-4 lg:h-full lg:overflow-y-auto pr-1">
               <div className="shrink-0 min-h-[220px]">
                 <PersonaManager onApplyPersonaToPrompt={applyPersonaRefinementToPrompt} />
@@ -4090,26 +4456,71 @@ export const PromptArchitect: React.FC = () => {
                 <p className="text-xs text-slate-400">
                   Immediately compiles, evaluates, signs, and downloads OSCAL component-definition, OSCAL assessment-results, OPA-Rego evidence, SEC Rule 17a-4(f) WORM chain snapshot, and manifest.json.
                 </p>
-                {lastOscalPackageReceipt && (
-                  <div className="text-[11px] font-mono text-cyan-300 pt-1 tabular-nums">
-                    Last Package: {lastOscalPackageReceipt.fileName} · Score {lastOscalPackageReceipt.complianceScore}/100 ({lastOscalPackageReceipt.regoStatus}) · SHA-256 {lastOscalPackageReceipt.canonicalSha256.slice(0, 16)}...
+                {lastOscalPackageReceipt ? (
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                    <CryptographicSealBadge
+                      digest={lastOscalPackageReceipt.canonicalSha256}
+                      algorithm="ECDSA P-256 + FIPS 204"
+                      label="OSCAL Bundle Seal"
+                    />
+                    <span className="text-[11px] font-mono text-cyan-300 tabular-nums">
+                      {lastOscalPackageReceipt.fileName} · Score {lastOscalPackageReceipt.complianceScore}/100 ({lastOscalPackageReceipt.regoStatus})
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-[11px] font-mono text-slate-400">
+                      Each generated bundle receives a verified cryptographic seal badge upon signing.
+                    </span>
                   </div>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={() => void handleOneClickRegulatorOscalPackage()}
-                disabled={isExportingOscalPackage}
-                className="px-4 py-2.5 rounded-lg text-xs font-mono font-bold flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white shadow-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
-              >
-                {isExportingOscalPackage ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <PackageCheck className="w-4 h-4" />
-                )}
-                <span>{isExportingOscalPackage ? 'Compiling Package...' : 'Download Regulator OSCAL ZIP'}</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('ai-review')}
+                  className="px-3 py-2.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 border border-rose-500/40 bg-rose-950/30 hover:bg-rose-900/40 text-rose-200 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5 text-rose-400" />
+                  <span>Run Pre-Deploy AI Review</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleOneClickRegulatorOscalPackage()}
+                  disabled={isExportingOscalPackage}
+                  className="px-4 py-2.5 rounded-lg text-xs font-mono font-bold flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white shadow-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                >
+                  {isExportingOscalPackage ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <PackageCheck className="w-4 h-4" />
+                  )}
+                  <span>{isExportingOscalPackage ? 'Compiling Package...' : 'Download Regulator OSCAL ZIP'}</span>
+                </button>
+              </div>
             </div>
+            <EncryptedSubmissionExportCard
+              packageTitle={resolvedActiveTemplate?.name || 'PromptArchitect Governance Package'}
+              classification="CONFIDENTIAL · PROMPT ARCHIVE"
+              complianceMetrics={{
+                safetyScore: promptArchitectTelemetry.safetyScore,
+                opaPassPct: promptArchitectTelemetry.opaPassPct,
+                predictedSSys: promptArchitectTelemetry.predictedSSys,
+                activeBranch: currentBranch,
+                versionCount: versions.length,
+                simulatedPlaceholderNotice: true,
+              }}
+              templates={
+                templates.length > 0
+                  ? templates.map((t) => ({
+                      name: t.name || 'Saved Template',
+                      category: t.category,
+                      content: t.draftContent || promptText,
+                      version: `${t.versions?.length || 1}`,
+                    }))
+                  : [{ name: 'Active Draft', content: promptText, version: 'draft' }]
+              }
+            />
             <TemplateVcsExportPanel
               workspaceTemplates={templates}
               versions={versions}
@@ -4276,6 +4687,7 @@ export const PromptArchitect: React.FC = () => {
               committedPrompt={promptText}
               templateName={resolvedActiveTemplate?.name || 'Active Draft'}
               jurisdictions={resolvedActiveTemplate?.jurisdictions || ['EU-AI-ACT', 'DORA', 'SEC-17A-4']}
+              versions={versions}
               onApplyToEditor={(sandboxText, note) => {
                 applyPromptWithBackup(sandboxText, note || 'applied from Prompt Sandbox');
                 setActiveTab('editor');
@@ -4288,7 +4700,127 @@ export const PromptArchitect: React.FC = () => {
                 setActiveTab('editor');
                 addToast(`Committed OPA-simulated prompt version "${note}" to history.`, 'success');
               }}
+              onSandboxRun={(summary) => {
+                updatePromptArchitectTelemetry({
+                  sandboxRunCount: (promptArchitectTelemetry.sandboxRunCount || 0) + 1,
+                  lastSandboxMode: summary.mode,
+                  lastSandboxModel: summary.modelUsed,
+                  lastSandboxLatencyMs: summary.latencyMs,
+                  safetyScore: summary.safetyScore,
+                  opaPassPct: summary.opaPassPct,
+                  predictedSSys: summary.predictedSSys,
+                });
+              }}
             />
+          </div>
+        ) : activeTab === 'metadata-schema' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <TemplateMetadataSchemaEditor
+              templateId={resolvedActiveTemplate?.id || null}
+              templateName={resolvedActiveTemplate?.name || 'Active Draft'}
+              onMetadataChange={() => {
+                addToast('Saved template metadata schema and classification tags.', 'success');
+              }}
+            />
+          </div>
+        ) : activeTab === 'cot-builder' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <ChainOfThoughtBuilder
+              onApplyToEditor={(generated, note) => {
+                applyPromptWithBackup(generated, note);
+                setActiveTab('editor');
+                addToast('Applied Chain-of-Thought prompt to active editor.', 'success');
+              }}
+              onSaveAsVersion={(name, generated) => {
+                applyPromptWithBackup(generated, name);
+                handleQuickSaveVersion(name);
+                addToast(`Saved "${name}" as a new version snapshot.`, 'success');
+              }}
+              onOpenInSandbox={(generated) => {
+                applyPromptWithBackup(generated, 'staged from CoT Builder');
+                setActiveTab('sandbox');
+              }}
+            />
+          </div>
+        ) : activeTab === 'dynamic-templates' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <DynamicTemplateBuilder
+              onApplyToEditor={(generated, note) => {
+                applyPromptWithBackup(generated, note);
+                setActiveTab('editor');
+                addToast('Applied interpolated dynamic template to active editor.', 'success');
+              }}
+              onOpenInSandbox={(generated) => {
+                applyPromptWithBackup(generated, 'staged from Dynamic Template Builder');
+                setActiveTab('sandbox');
+              }}
+            />
+          </div>
+        ) : activeTab === 'wizard' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <PromptRefinementWizard
+              initialPrompt={promptText}
+              onApplyToEditor={(generated, title) => {
+                applyPromptWithBackup(generated, title ? `wizard: ${title}` : 'applied from Refinement Wizard');
+                setActiveTab('editor');
+                addToast('Applied wizard-refined prompt to active editor.', 'success');
+              }}
+              onSaveAsTemplate={(name, generated) => {
+                applyPromptWithBackup(generated, `wizard template: ${name}`);
+                handleQuickSaveVersion(`Wizard: ${name}`);
+                addToast(`Saved "${name}" as a new version snapshot.`, 'success');
+              }}
+              onOpenInSandbox={(generated) => {
+                applyPromptWithBackup(generated, 'staged from Refinement Wizard');
+                setActiveTab('sandbox');
+              }}
+            />
+          </div>
+        ) : activeTab === 'linter' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <PromptLinterPanel
+              promptContent={promptText}
+              templateName={resolvedActiveTemplate?.name || 'Active Draft'}
+              onApplyPrompt={(updated, reason) => {
+                applyPromptWithBackup(updated, reason);
+                addToast(reason, 'success');
+              }}
+            />
+          </div>
+        ) : activeTab === 'golden-eval' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <GoldenBatchEvalHarness
+              promptContent={promptText}
+              templateName={resolvedActiveTemplate?.name || 'Active Draft'}
+            />
+          </div>
+        ) : activeTab === 'ai-review' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <AutomatedComplianceReviewPanel
+              promptContent={promptText}
+              templateName={resolvedActiveTemplate?.name || 'Active Draft'}
+              jurisdictions={resolvedActiveTemplate?.jurisdictions || ['EU-AI-ACT', 'DORA', 'NIST-AI-RMF']}
+              onApplyRewrite={(updated, reason) => {
+                applyPromptWithBackup(updated, reason);
+                addToast(reason, 'success');
+              }}
+            />
+          </div>
+        ) : activeTab === 'risk-eval' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <SystemicRiskEvalRunner
+              activePrompt={promptText}
+              activeVersionLabel={versions[0]?.description || 'Active Draft'}
+              versions={versions.map((v, idx) => ({
+                id: v.id,
+                version: v.description || `v${versions.length - idx}.0`,
+                content: v.content,
+              }))}
+            />
+          </div>
+        ) : activeTab === 'roadmap' ? (
+          <div className="flex-1 min-w-0 h-full overflow-y-auto pr-1">
+            <SentinelRoadmapV24Panel />
           </div>
         ) : activeTab === 'collab' ? (
           <div className="flex-1 min-w-0 h-full overflow-hidden">

@@ -15,6 +15,7 @@ import { SystemicThresholdAlertSystem } from '../components/ui/SystemicThreshold
 import { D3SystemicIndexChart } from '../components/ui/D3SystemicIndexChart';
 import { PromptDriftAlertSystem } from '../components/ui/PromptDriftAlertSystem';
 import { AlertHistory } from '../components/ui/AlertHistory';
+import { WebSocketTelemetryMonitor } from '../components/ui/WebSocketTelemetryMonitor';
 
 export const SystemicRiskTelemetry: React.FC = () => {
   const { addToast } = useToast();
@@ -35,6 +36,9 @@ export const SystemicRiskTelemetry: React.FC = () => {
 
       {/* Real-Time S_sys and G-SRI Governance Tolerance Visual Alert System */}
       <SystemicThresholdAlertSystem onContainmentTriggered={handleTriggerContainment} />
+
+      {/* Live WebSocket Supervisory Node Telemetry Stream Monitor */}
+      <WebSocketTelemetryMonitor />
 
       {/* Automated Visual Warning System for Prompt Drift (Δ_drift > 5% Threshold) */}
       <PromptDriftAlertSystem />

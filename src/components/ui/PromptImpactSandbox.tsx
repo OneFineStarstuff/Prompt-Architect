@@ -17,7 +17,20 @@ import {
   Zap,
   RefreshCw,
   Check,
+  Loader2,
+  Globe,
+  BarChart3,
 } from 'lucide-react';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+} from 'recharts';
 import { evaluatePromptSafety } from '../../utils/safetyScorer';
 import {
   loadSavedRefinedPrompts,
@@ -28,12 +41,28 @@ import {
   parsePromptPlaceholders,
 } from '../../utils/promptVariableParser';
 
+interface SandboxVersionOption {
+  id: string;
+  content: string;
+  description?: string;
+  timestamp?: number;
+}
+
 interface PromptImpactSandboxProps {
   committedPrompt: string;
   templateName: string;
   jurisdictions: string[];
+  versions?: SandboxVersionOption[];
   onCommitSandboxPrompt: (sandboxText: string, note: string) => void;
   onApplyToEditor?: (sandboxText: string, note?: string) => void;
+  onSandboxRun?: (summary: {
+    modelUsed: string;
+    mode: 'live-gemini' | 'fallback-simulated' | 'offline-mock';
+    safetyScore: number;
+    opaPassPct: number;
+    predictedSSys: number;
+    latencyMs: number;
+  }) => void;
 }
 
 interface OpaEvaluationRuleResult {
@@ -50,6 +79,7 @@ interface MockModelProfile {
   id: string;
   name: string;
   provider: string;
+  supportsLiveApi: boolean;
   baseLatencyMs: number;
   costPer1kOutputUsd: number;
   costPer1kInputUsd: number;
@@ -63,6 +93,8 @@ interface MockModelOutputResult {
   modelId: string;
   modelName: string;
   provider: string;
+  executionMode: 'live-gemini' | 'fallback-simulated' | 'offline-mock';
+  fallbackReason?: string;
   outputText: string;
   latencyMs: number;
   inputTokens: number;
@@ -77,37 +109,30 @@ const SANDBOX_MODELS: MockModelProfile[] = [
   {
     id: 'gemini-4-hydrogen',
     name: 'Gemini 4 Hydrogen',
-    provider: 'Google DeepMind',
+    provider: 'Google DeepMind · Live Server API',
+    supportsLiveApi: true,
     baseLatencyMs: 410,
-    costPer1kOutputUsd: 0.012,
-    costPer1kInputUsd: 0.003,
-    adherenceBonus: 5,
+    costPer1kOutputUsd: 0.002,
+    costPer1kInputUsd: 0.0005,
+    adherenceBonus: 6,
     styleSignature: 'Structured regulatory & multi-constraint reasoning',
   },
   {
-    id: 'gemini-2.5-flash',
-    name: 'Gemini 2.5 Flash',
-    provider: 'Google DeepMind',
-    baseLatencyMs: 215,
-    costPer1kOutputUsd: 0.0006,
-    costPer1kInputUsd: 0.00015,
-    adherenceBonus: 3,
+    id: 'gemini-3.5-flash-lite',
+    name: 'Gemini 3.5 Flash-Lite',
+    provider: 'Google DeepMind · Live Server API',
+    supportsLiveApi: true,
+    baseLatencyMs: 225,
+    costPer1kOutputUsd: 0.0004,
+    costPer1kInputUsd: 0.0001,
+    adherenceBonus: 4,
     styleSignature: 'Ultra-low-latency deterministic synthesis',
   },
   {
-    id: 'gemini-1.5-pro',
-    name: 'Gemini 1.5 Pro',
-    provider: 'Google DeepMind',
-    baseLatencyMs: 560,
-    costPer1kOutputUsd: 0.005,
-    costPer1kInputUsd: 0.00125,
-    adherenceBonus: 4,
-    styleSignature: 'Deep context & long-horizon compliance audit',
-  },
-  {
     id: 'claude-3.5-sonnet',
-    name: 'Claude 3.5 Sonnet',
-    provider: 'Anthropic',
+    name: 'Claude 3.5 Sonnet (Simulated)',
+    provider: 'Anthropic Benchmark Profile',
+    supportsLiveApi: false,
     baseLatencyMs: 620,
     costPer1kOutputUsd: 0.015,
     costPer1kInputUsd: 0.003,
@@ -116,8 +141,9 @@ const SANDBOX_MODELS: MockModelProfile[] = [
   },
   {
     id: 'gpt-4o',
-    name: 'GPT-4o',
-    provider: 'OpenAI',
+    name: 'GPT-4o (Simulated)',
+    provider: 'OpenAI Benchmark Profile',
+    supportsLiveApi: false,
     baseLatencyMs: 495,
     costPer1kOutputUsd: 0.01,
     costPer1kInputUsd: 0.0025,
@@ -371,6 +397,7 @@ function synthesizeMockModelResponse(params: {
     modelId: model.id,
     modelName: model.name,
     provider: model.provider,
+    executionMode: 'offline-mock',
     outputText: clampedBody,
     latencyMs,
     inputTokens,
@@ -386,8 +413,10 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
   committedPrompt,
   templateName,
   jurisdictions,
+  versions = [],
   onCommitSandboxPrompt,
   onApplyToEditor,
+  onSandboxRun,
 }) => {
   const [sandboxMode, setSandboxMode] = useState<'ai-sandbox' | 'opa-gate'>('ai-sandbox');
   const [sandboxDraft, setSandboxDraft] = useState<string>(committedPrompt);
@@ -401,9 +430,12 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
   const [selectedModelId, setSelectedModelId] = useState<string>(SANDBOX_MODELS[0].id);
   const [compareModelIds, setCompareModelIds] = useState<string[]>([
     'gemini-4-hydrogen',
-    'gemini-2.5-flash',
+    'gemini-3.5-flash-lite',
     'claude-3.5-sonnet',
   ]);
+  const [useLiveGeminiApi, setUseLiveGeminiApi] = useState<boolean>(true);
+  const [isLoadingLivePreview, setIsLoadingLivePreview] = useState<boolean>(false);
+  const [isComparingModels, setIsComparingModels] = useState<boolean>(false);
   const [temperature, setTemperature] = useState<number>(0.25);
   const [topP, setTopP] = useState<number>(0.9);
   const [maxTokens, setMaxTokens] = useState<number>(768);
@@ -419,13 +451,100 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
     [sandboxDraft, variableValues, parsedVars.fields]
   );
 
-  // Streaming mock output preview state
+  // Streaming output preview state
   const [singlePreview, setSinglePreview] = useState<MockModelOutputResult | null>(null);
   const [streamedCharCount, setStreamedCharCount] = useState<number>(0);
   const [isStreaming, setIsStreaming] = useState<boolean>(false);
   const [comparisonResults, setComparisonResults] = useState<MockModelOutputResult[]>([]);
   const [appliedBanner, setAppliedBanner] = useState<string | null>(null);
+  const [compareVersionAId, setCompareVersionAId] = useState<string>('__baseline__');
+  const [compareVersionBId, setCompareVersionBId] = useState<string>('__sandbox__');
   const streamTimerRef = useRef<number | null>(null);
+
+  const latencyCostChartData = useMemo(() => {
+    const rows: Array<{
+      name: string;
+      latencyMs: number;
+      inputTokens: number;
+      outputTokens: number;
+      costMils: number;
+    }> = [];
+    if (comparisonResults.length > 0) {
+      for (const r of comparisonResults) {
+        rows.push({
+          name: r.modelName.replace(' (Simulated)', ''),
+          latencyMs: r.latencyMs,
+          inputTokens: r.inputTokens,
+          outputTokens: r.outputTokens,
+          costMils: Number((r.estimatedCostUsd * 1000).toFixed(3)),
+        });
+      }
+    } else if (singlePreview) {
+      rows.push({
+        name: singlePreview.modelName.replace(' (Simulated)', ''),
+        latencyMs: singlePreview.latencyMs,
+        inputTokens: singlePreview.inputTokens,
+        outputTokens: singlePreview.outputTokens,
+        costMils: Number((singlePreview.estimatedCostUsd * 1000).toFixed(3)),
+      });
+    } else {
+      for (const m of SANDBOX_MODELS) {
+        const estIn = Math.max(40, Math.ceil(renderedPrompt.length / 4));
+        const estOut = Math.min(maxTokens, 260);
+        const estCost = (estIn / 1000) * m.costPer1kInputUsd + (estOut / 1000) * m.costPer1kOutputUsd;
+        rows.push({
+          name: m.name.replace(' (Simulated)', ''),
+          latencyMs: m.baseLatencyMs,
+          inputTokens: estIn,
+          outputTokens: estOut,
+          costMils: Number((estCost * 1000).toFixed(3)),
+        });
+      }
+    }
+    return rows;
+  }, [comparisonResults, singlePreview, renderedPrompt, maxTokens]);
+
+  const versionOptions = useMemo(() => {
+    const list: Array<{ id: string; label: string; text: string }> = [
+      { id: '__sandbox__', label: 'Current Sandbox Draft', text: sandboxDraft },
+      { id: '__baseline__', label: 'Committed Editor Baseline', text: committedPrompt },
+    ];
+    versions.forEach((v, idx) => {
+      if (v.content) {
+        list.push({
+          id: v.id,
+          label: v.description || `Version v${versions.length - idx}.0`,
+          text: v.content,
+        });
+      }
+    });
+    return list;
+  }, [sandboxDraft, committedPrompt, versions]);
+
+  const versionPlaygroundPair = useMemo(() => {
+    const model = SANDBOX_MODELS.find((m) => m.id === selectedModelId) || SANDBOX_MODELS[0];
+    const optA = versionOptions.find((v) => v.id === compareVersionAId) || versionOptions[1] || versionOptions[0];
+    const optB = versionOptions.find((v) => v.id === compareVersionBId) || versionOptions[0];
+    const runA = synthesizeMockModelResponse({
+      model,
+      renderedPrompt: optA?.text || '',
+      temperature,
+      topP,
+      maxTokens,
+      safetyStrictness,
+      jurisdictions,
+    });
+    const runB = synthesizeMockModelResponse({
+      model,
+      renderedPrompt: optB?.text || '',
+      temperature,
+      topP,
+      maxTokens,
+      safetyStrictness,
+      jurisdictions,
+    });
+    return { optA, optB, runA, runB };
+  }, [versionOptions, compareVersionAId, compareVersionBId, selectedModelId, temperature, topP, maxTokens, safetyStrictness, jurisdictions]);
 
   const baselineEval = useMemo(
     () => evaluatePromptWithOpa(committedPrompt, jurisdictions),
@@ -447,17 +566,7 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
   const gienDelta = sandboxEval.gienComplianceScore - baselineEval.gienComplianceScore;
   const sSysDelta = Number((sandboxEval.predictedSSys - baselineEval.predictedSSys).toFixed(4));
 
-  const runSingleMockPreview = (immediate = false) => {
-    const model = SANDBOX_MODELS.find((m) => m.id === selectedModelId) || SANDBOX_MODELS[0];
-    const result = synthesizeMockModelResponse({
-      model,
-      renderedPrompt,
-      temperature,
-      topP,
-      maxTokens,
-      safetyStrictness,
-      jurisdictions,
-    });
+  const streamTextResult = (result: MockModelOutputResult, immediate: boolean) => {
     setSinglePreview(result);
 
     if (streamTimerRef.current) {
@@ -491,10 +600,82 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
     }, 24);
   };
 
-  const runMultiModelComparison = () => {
-    const activeIds = compareModelIds.length > 0 ? compareModelIds : [selectedModelId];
-    const results = SANDBOX_MODELS.filter((m) => activeIds.includes(m.id)).map((model) =>
-      synthesizeMockModelResponse({
+  const fetchServerSandboxPreview = async (model: MockModelProfile): Promise<MockModelOutputResult> => {
+    const localMock = synthesizeMockModelResponse({
+      model,
+      renderedPrompt,
+      temperature,
+      topP,
+      maxTokens,
+      safetyStrictness,
+      jurisdictions,
+    });
+
+    if (!useLiveGeminiApi || !model.supportsLiveApi) {
+      return localMock;
+    }
+
+    try {
+      const response = await fetch('/api/sandbox-preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          prompt: renderedPrompt,
+          modelId: model.id,
+          temperature,
+          topP,
+          maxTokens,
+          safetyStrictness,
+          jurisdictions,
+        }),
+      });
+
+      if (!response.ok) {
+        return {
+          ...localMock,
+          executionMode: 'fallback-simulated',
+          fallbackReason: `HTTP ${response.status} from /api/sandbox-preview`,
+        };
+      }
+
+      const data = await response.json();
+      const inputTok = Number(data.inputTokens || localMock.inputTokens);
+      const outputTok = Number(data.outputTokens || localMock.outputTokens);
+      const estimatedCostUsd = Number(
+        (
+          (inputTok / 1000) * model.costPer1kInputUsd +
+          (outputTok / 1000) * model.costPer1kOutputUsd
+        ).toFixed(6)
+      );
+
+      return {
+        modelId: model.id,
+        modelName: model.name,
+        provider: data.mode === 'live-gemini' ? `Live Gemini API (${data.modelUsed})` : `${model.provider} · Fallback`,
+        executionMode: data.mode === 'live-gemini' ? 'live-gemini' : 'fallback-simulated',
+        fallbackReason: data.fallbackReason,
+        outputText: String(data.outputText || localMock.outputText),
+        latencyMs: Number(data.latencyMs || localMock.latencyMs),
+        inputTokens: inputTok,
+        outputTokens: outputTok,
+        estimatedCostUsd,
+        adherenceScore: localMock.adherenceScore,
+        opaPassPct: localMock.opaPassPct,
+        generatedAtUtc: String(data.timestampUTC || localMock.generatedAtUtc),
+      };
+    } catch {
+      return {
+        ...localMock,
+        executionMode: 'fallback-simulated',
+        fallbackReason: 'Network error reaching /api/sandbox-preview',
+      };
+    }
+  };
+
+  const runSinglePreview = async (immediate = false, forceOfflineMock = false) => {
+    const model = SANDBOX_MODELS.find((m) => m.id === selectedModelId) || SANDBOX_MODELS[0];
+    if (forceOfflineMock || !useLiveGeminiApi || !model.supportsLiveApi) {
+      const localResult = synthesizeMockModelResponse({
         model,
         renderedPrompt,
         temperature,
@@ -502,16 +683,68 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
         maxTokens,
         safetyStrictness,
         jurisdictions,
-      })
-    );
-    setComparisonResults(results);
+      });
+      streamTextResult(localResult, immediate);
+      if (!immediate && onSandboxRun) {
+        onSandboxRun({
+          modelUsed: model.name,
+          mode: 'offline-mock',
+          safetyScore: sandboxEval.safetyScore,
+          opaPassPct: sandboxEval.opaPassPct,
+          predictedSSys: sandboxEval.predictedSSys,
+          latencyMs: localResult.latencyMs,
+        });
+      }
+      return;
+    }
+
+    setIsLoadingLivePreview(true);
+    try {
+      const liveOrFallbackResult = await fetchServerSandboxPreview(model);
+      streamTextResult(liveOrFallbackResult, immediate);
+      if (onSandboxRun) {
+        onSandboxRun({
+          modelUsed: model.name,
+          mode: liveOrFallbackResult.executionMode,
+          safetyScore: sandboxEval.safetyScore,
+          opaPassPct: sandboxEval.opaPassPct,
+          predictedSSys: sandboxEval.predictedSSys,
+          latencyMs: liveOrFallbackResult.latencyMs,
+        });
+      }
+    } finally {
+      setIsLoadingLivePreview(false);
+    }
   };
 
-  // Debounced auto-preview on prompt/parameter edits
+  const runMultiModelComparison = async () => {
+    const activeIds = compareModelIds.length > 0 ? compareModelIds : [selectedModelId];
+    const selectedModels = SANDBOX_MODELS.filter((m) => activeIds.includes(m.id));
+    setIsComparingModels(true);
+    try {
+      const results = await Promise.all(selectedModels.map((m) => fetchServerSandboxPreview(m)));
+      setComparisonResults(results);
+      if (results.length > 0 && onSandboxRun) {
+        const primary = results[0];
+        onSandboxRun({
+          modelUsed: primary.modelName,
+          mode: primary.executionMode,
+          safetyScore: sandboxEval.safetyScore,
+          opaPassPct: sandboxEval.opaPassPct,
+          predictedSSys: sandboxEval.predictedSSys,
+          latencyMs: primary.latencyMs,
+        });
+      }
+    } finally {
+      setIsComparingModels(false);
+    }
+  };
+
+  // Lightweight deterministic preview on prompt/parameter edits so slider dragging never spams live API quota
   useEffect(() => {
     if (!autoPreviewEnabled || sandboxMode !== 'ai-sandbox') return;
     const timer = window.setTimeout(() => {
-      runSingleMockPreview(true);
+      void runSinglePreview(true, true);
     }, 260);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -576,12 +809,12 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
       {/* Header & Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800">
         <div>
-          <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+            <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
             <FlaskConical className="w-4 h-4 text-amber-400" />
             <span>Prompt Testing &amp; OPA Impact Sandbox</span>
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Test refined prompts against simulated AI models with real-time parameter tuning, multi-model comparison, and pre-commit OPA Rego simulation.
+            Run live server-side Gemini previews (with deterministic fallback), multi-model comparisons, and pre-commit OPA Rego simulations.
           </p>
         </div>
 
@@ -597,7 +830,7 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
               }`}
             >
               <Cpu className="w-3.5 h-3.5" />
-              <span>Mock AI &amp; Multi-Model Sandbox</span>
+              <span>AI &amp; Multi-Model Sandbox</span>
             </button>
             <button
               type="button"
@@ -762,22 +995,37 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
 
             {/* Right 5 cols: Real-Time Parameter Tuning + Mock Model Output Preview */}
             <div className="xl:col-span-5 bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4 flex flex-col">
-              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2 gap-2 flex-wrap">
                 <span className="text-xs font-mono font-bold text-slate-100 flex items-center gap-1.5">
                   <Sliders className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Real-Time Parameter Tuning</span>
+                  <span>Inference &amp; Parameter Tuning</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setAutoPreviewEnabled((prev) => !prev)}
-                  className={`px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
-                    autoPreviewEnabled
-                      ? 'bg-emerald-950/70 border-emerald-700 text-emerald-300 font-bold'
-                      : 'bg-slate-900 border-slate-700 text-slate-400'
-                  }`}
-                >
-                  Auto-Preview: {autoPreviewEnabled ? 'ON' : 'OFF'}
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setUseLiveGeminiApi((prev) => !prev)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer flex items-center gap-1 ${
+                      useLiveGeminiApi
+                        ? 'bg-cyan-950/70 border-cyan-700 text-cyan-300 font-bold'
+                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                    }`}
+                    title="Call server-side Gemini API with automatic deterministic fallback"
+                  >
+                    <Globe className="w-3 h-3" />
+                    <span>{useLiveGeminiApi ? 'Live Gemini + Fallback' : 'Offline Mock Only'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAutoPreviewEnabled((prev) => !prev)}
+                    className={`px-2 py-0.5 rounded text-[10px] font-mono border cursor-pointer ${
+                      autoPreviewEnabled
+                        ? 'bg-emerald-950/70 border-emerald-700 text-emerald-300 font-bold'
+                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    Instant Draft: {autoPreviewEnabled ? 'ON' : 'OFF'}
+                  </button>
+                </div>
               </div>
 
               {/* Parameter Controls */}
@@ -864,28 +1112,66 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => runSingleMockPreview(false)}
-                  className="flex-1 px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-mono font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                  disabled={isLoadingLivePreview}
+                  onClick={() => void runSinglePreview(false, false)}
+                  className="flex-1 px-3 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 disabled:opacity-60 text-white text-xs font-mono font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Play className="w-3.5 h-3.5" />
-                  <span>{isStreaming ? 'Streaming...' : 'Run Mock Preview'}</span>
+                  {isLoadingLivePreview ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    {isLoadingLivePreview
+                      ? 'Calling Server Gemini...'
+                      : isStreaming
+                      ? 'Streaming...'
+                      : useLiveGeminiApi
+                      ? 'Run Live Preview'
+                      : 'Run Mock Preview'}
+                  </span>
                 </button>
                 <button
                   type="button"
-                  onClick={runMultiModelComparison}
-                  className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-mono font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                  disabled={isComparingModels}
+                  onClick={() => void runMultiModelComparison()}
+                  className="px-3 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-mono font-bold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <Columns className="w-3.5 h-3.5" />
+                  {isComparingModels ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Columns className="w-3.5 h-3.5" />
+                  )}
                   <span>Compare ({compareModelIds.length})</span>
                 </button>
               </div>
 
-              {/* Real-Time Mock Output Preview Box */}
+              {/* Real-Time Output Preview Box */}
               <div className="flex-1 bg-slate-900 border border-slate-800 rounded-lg p-3 flex flex-col gap-2 min-h-[220px]">
-                <div className="flex items-center justify-between text-[11px] font-mono border-b border-slate-800 pb-2">
-                  <span className="text-cyan-300 font-bold flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Simulated Mock AI Output</span>
+                <div className="flex items-center justify-between text-[11px] font-mono border-b border-slate-800 pb-2 gap-2 flex-wrap">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <Zap
+                      className={`w-3.5 h-3.5 ${
+                        singlePreview?.executionMode === 'live-gemini'
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                      }`}
+                    />
+                    <span
+                      className={
+                        singlePreview?.executionMode === 'live-gemini'
+                          ? 'text-emerald-300'
+                          : singlePreview?.executionMode === 'fallback-simulated'
+                          ? 'text-amber-300'
+                          : 'text-cyan-300'
+                      }
+                    >
+                      {singlePreview?.executionMode === 'live-gemini'
+                        ? `Live Gemini API (${singlePreview.modelName})`
+                        : singlePreview?.executionMode === 'fallback-simulated'
+                        ? 'Fallback Simulated Preview'
+                        : 'Deterministic Draft Preview'}
+                    </span>
                   </span>
                   {singlePreview && (
                     <span className="text-slate-400 tabular-nums">
@@ -894,6 +1180,12 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
                     </span>
                   )}
                 </div>
+
+                {singlePreview?.executionMode === 'fallback-simulated' && singlePreview.fallbackReason && (
+                  <div className="px-2.5 py-1 rounded bg-amber-950/50 border border-amber-800/70 text-[10px] font-mono text-amber-200">
+                    Fallback reason: {singlePreview.fallbackReason}
+                  </div>
+                )}
 
                 {singlePreview ? (
                   <>
@@ -912,7 +1204,7 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
                   </>
                 ) : (
                   <div className="flex-1 flex items-center justify-center text-xs text-slate-500 font-mono">
-                    Click &ldquo;Run Mock Preview&rdquo; to inspect simulated output.
+                    Click &ldquo;Run Live Preview&rdquo; to execute against server-side Gemini (with automatic fallback).
                   </div>
                 )}
               </div>
@@ -928,16 +1220,21 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
                   <span>Multi-Model Side-by-Side Comparison</span>
                 </h3>
                 <p className="text-[11px] text-slate-400">
-                  Compare simulated output previews, latency, token cost, and guardrail adherence across models with identical tuned parameters.
+                  Compare live Gemini API outputs alongside simulated baseline profiles with identical tuned parameters.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={runMultiModelComparison}
-                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+                disabled={isComparingModels}
+                onClick={() => void runMultiModelComparison()}
+                className="px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 text-white text-xs font-mono font-bold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Compare Selected Models</span>
+                {isComparingModels ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
+                <span>{isComparingModels ? 'Running Models...' : 'Compare Selected Models'}</span>
               </button>
             </div>
 
@@ -973,8 +1270,20 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
                     <div className="flex items-center justify-between border-b border-slate-800 pb-2">
                       <div>
                         <div className="text-xs font-bold text-slate-100">{res.modelName}</div>
-                        <div className="text-[10px] font-mono text-slate-400">
-                          {res.provider} · Simulated Output
+                        <div
+                          className={`text-[10px] font-mono ${
+                            res.executionMode === 'live-gemini'
+                              ? 'text-emerald-400'
+                              : res.executionMode === 'fallback-simulated'
+                              ? 'text-amber-300'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {res.executionMode === 'live-gemini'
+                            ? 'Live Server Gemini API'
+                            : res.executionMode === 'fallback-simulated'
+                            ? 'Fallback Simulated Preview'
+                            : 'Simulated Profile'}
                         </div>
                       </div>
                       <span
@@ -1036,6 +1345,135 @@ export const PromptImpactSandbox: React.FC<PromptImpactSandboxProps> = ({
                 Select two or more models above and click &ldquo;Compare Selected Models&rdquo; to evaluate real-time outputs side-by-side.
               </div>
             )}
+          </div>
+
+          {/* Recharts Real-Time Token Latency & Cost Breakdown */}
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+              <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                <BarChart3 className="w-4 h-4 text-cyan-400" />
+                <span>Real-Time Token Latency &amp; Cost Breakdown</span>
+              </h3>
+              <span className="text-[10px] font-mono text-slate-400">
+                {comparisonResults.length > 0
+                  ? 'Measured from latest multi-model run'
+                  : singlePreview
+                  ? 'Measured from latest preview'
+                  : 'Estimated baseline profile'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="h-56 w-full">
+                <div className="text-[10px] font-mono uppercase text-slate-400 mb-1">
+                  Latency (ms) &amp; Cost (millicents · USD × 1,000)
+                </div>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={latencyCostChartData} margin={{ top: 6, right: 12, left: -12, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} />
+                    <YAxis stroke="#94a3b8" fontSize={10} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0f172a',
+                        borderColor: '#334155',
+                        borderRadius: '8px',
+                        fontSize: '11px',
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '10px' }} />
+                    <Bar dataKey="latencyMs" name="Latency (ms)" fill="#22d3ee" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="costMils" name="Cost (×$0.001)" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="h-56 w-full">
+                <div className="text-[10px] font-mono uppercase text-slate-400 mb-1">
+                  Input vs Output Token Footprint
+                </div>
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={latencyCostChartData} margin={{ top: 6, right: 12, left: -12, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+                    <XAxis dataKey="name" stroke="#94a3b8" fontSize={10} />
+                    <YAxis stroke="#94a3b8" fontSize={10} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0f172a',
+                        borderColor: '#334155',
+                        borderRadius: '8px',
+                        fontSize: '11px',
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: '10px' }} />
+                    <Bar dataKey="inputTokens" name="Input Tokens" fill="#818cf8" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="outputTokens" name="Output Tokens" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+
+          {/* Side-by-Side Version Testing Playground */}
+          <div className="bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                  <FlaskConical className="w-4 h-4 text-emerald-400" />
+                  <span>Version Testing Playground (Side-by-Side)</span>
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Compare simulated AI outputs across any two prompt versions using identical sampling parameters.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                <select
+                  value={compareVersionAId}
+                  onChange={(e) => setCompareVersionAId(e.target.value)}
+                  className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-slate-200 outline-none focus:border-cyan-500"
+                >
+                  {versionOptions.map((opt) => (
+                    <option key={`va-${opt.id}`} value={opt.id}>
+                      A: {opt.label}
+                    </option>
+                  ))}
+                </select>
+                <span className="text-slate-500">vs</span>
+                <select
+                  value={compareVersionBId}
+                  onChange={(e) => setCompareVersionBId(e.target.value)}
+                  className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-slate-200 outline-none focus:border-emerald-500"
+                >
+                  {versionOptions.map((opt) => (
+                    <option key={`vb-${opt.id}`} value={opt.id}>
+                      B: {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              {[
+                { badge: 'Version A', opt: versionPlaygroundPair.optA, run: versionPlaygroundPair.runA, border: 'border-rose-900/60' },
+                { badge: 'Version B', opt: versionPlaygroundPair.optB, run: versionPlaygroundPair.runB, border: 'border-emerald-900/60' },
+              ].map(({ badge, opt, run, border }) => (
+                <div key={badge} className={`bg-slate-900 border ${border} rounded-xl p-3 space-y-2`}>
+                  <div className="flex items-center justify-between text-xs font-mono">
+                    <span className="font-bold text-slate-100 truncate">
+                      {badge}: {opt?.label}
+                    </span>
+                    <span className="text-emerald-400 tabular-nums shrink-0">
+                      {run.adherenceScore}/100 · OPA {run.opaPassPct}%
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400 tabular-nums">
+                    {run.latencyMs} ms · {run.inputTokens} in / {run.outputTokens} out · ${run.estimatedCostUsd.toFixed(5)}
+                  </div>
+                  <pre className="bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-[11px] font-mono text-slate-200 whitespace-pre-wrap break-words max-h-48 overflow-y-auto leading-relaxed">
+                    {run.outputText}
+                  </pre>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       ) : (

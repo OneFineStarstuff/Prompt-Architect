@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   RISK_CONSTELLATION_NODES,
   AGENT_DRIFT_DATA
@@ -37,10 +38,21 @@ import {
   Download,
   FileSpreadsheet,
   FileJson,
+  Code,
+  ArrowRight,
+  FlaskConical,
+  PackageCheck,
 } from 'lucide-react';
 
 export const RiskIndicesPage: React.FC = () => {
-  const { liveRiskIndices, overallGovernancePosture, role, computeMode } = useGovernance();
+  const navigate = useNavigate();
+  const {
+    liveRiskIndices,
+    overallGovernancePosture,
+    role,
+    computeMode,
+    promptArchitectTelemetry,
+  } = useGovernance();
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'systemic' | 'existential' | 'agent'>('all');
   const [activeDrawerIndex, setActiveDrawerIndex] = useState<RiskIndexItem | null>(null);
   const [expandedCardId, setExpandedCardId] = useState<string | null>(null);
@@ -122,6 +134,102 @@ export const RiskIndicesPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* PROMPT ARCHITECT LIVE TELEMETRY & COUPLING BRIDGE */}
+      <section className="p-4 rounded-xl bg-gray-900 border border-indigo-800/60 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-800 pb-3">
+          <div className="flex items-center gap-2.5">
+            <Code className="w-4 h-4 text-cyan-400" />
+            <div>
+              <h2 className="text-xs font-bold text-gray-100 uppercase tracking-wider font-mono">
+                PromptArchitect Live Safety &amp; Drift Coupling
+              </h2>
+              <p className="text-[11px] text-gray-400">
+                Active template <span className="text-cyan-300 font-mono">{promptArchitectTelemetry.activeTemplateName}</span> (branch{' '}
+                <span className="text-emerald-300 font-mono">{promptArchitectTelemetry.branch}</span>) · Updated {promptArchitectTelemetry.lastUpdatedUTC}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+            <button
+              type="button"
+              onClick={() => navigate('/prompt-architect?tab=sandbox')}
+              className="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-amber-300 border border-gray-700 flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <FlaskConical className="w-3.5 h-3.5" />
+              <span>Open Sandbox</span>
+              <ArrowRight className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/prompt-architect?tab=validation')}
+              className="px-2.5 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-cyan-300 border border-gray-700 flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Prompt Validation</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/submission-packages')}
+              className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <PackageCheck className="w-3.5 h-3.5" />
+              <span>Submission Packages</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs font-mono tabular-nums">
+          <div className="p-3 rounded-lg bg-gray-950 border border-gray-800">
+            <span className="text-[10px] text-gray-400 uppercase block">Prompt Safety</span>
+            <span
+              className={`text-lg font-bold ${
+                promptArchitectTelemetry.safetyScore >= 85
+                  ? 'text-emerald-400'
+                  : promptArchitectTelemetry.safetyScore >= 70
+                  ? 'text-amber-400'
+                  : 'text-rose-400'
+              }`}
+            >
+              {promptArchitectTelemetry.safetyScore}/100
+            </span>
+          </div>
+          <div className="p-3 rounded-lg bg-gray-950 border border-gray-800">
+            <span className="text-[10px] text-gray-400 uppercase block">OPA Policy Gate</span>
+            <span className="text-lg font-bold text-cyan-300">
+              {promptArchitectTelemetry.opaPassPct}%
+            </span>
+          </div>
+          <div className="p-3 rounded-lg bg-gray-950 border border-gray-800">
+            <span className="text-[10px] text-gray-400 uppercase block">Prompt S_sys Coupling</span>
+            <span
+              className={`text-lg font-bold ${
+                promptArchitectTelemetry.predictedSSys <= 0.06 ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {promptArchitectTelemetry.predictedSSys.toFixed(4)}
+            </span>
+          </div>
+          <div className="p-3 rounded-lg bg-gray-950 border border-gray-800">
+            <span className="text-[10px] text-gray-400 uppercase block">Sandbox Runs</span>
+            <span className="text-lg font-bold text-gray-100">
+              {promptArchitectTelemetry.sandboxRunCount}
+            </span>
+            <span className="text-[10px] text-gray-400 block truncate">
+              {promptArchitectTelemetry.lastSandboxMode === 'idle'
+                ? 'Ready for live check'
+                : `${promptArchitectTelemetry.lastSandboxModel} (${promptArchitectTelemetry.lastSandboxMode})`}
+            </span>
+          </div>
+          <div className="p-3 rounded-lg bg-gray-950 border border-gray-800">
+            <span className="text-[10px] text-gray-400 uppercase block">Versions / OSCAL</span>
+            <span className="text-lg font-bold text-indigo-300">
+              {promptArchitectTelemetry.versionCount}v / {promptArchitectTelemetry.oscalExportCount} exp
+            </span>
+          </div>
+        </div>
+      </section>
 
       {/* CUSTOM SAFETY THRESHOLD CONFIGURATION PANEL */}
       <RiskThresholdConfigPanel defaultExpanded={true} />
