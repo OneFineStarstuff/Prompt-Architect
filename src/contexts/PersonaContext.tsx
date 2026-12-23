@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Persona,
   PromptTemplate,
@@ -1056,28 +1056,49 @@ export const PersonaProvider: React.FC<{ children: React.ReactNode }> = ({ child
   };
 
   useEffect(() => {
-    localStorage.setItem('omni_personas', JSON.stringify(personas));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('omni_personas', JSON.stringify(personas));
+      } catch {
+        // Ignore quota errors
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [personas]);
 
   useEffect(() => {
     if (activePersonaId) localStorage.setItem('omni_active_persona', activePersonaId);
   }, [activePersonaId]);
-  
+
   useEffect(() => {
-    localStorage.setItem('omni_history', JSON.stringify(history));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('omni_history', JSON.stringify(history));
+      } catch {
+        // Ignore quota errors
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [history]);
-  
+
   useEffect(() => {
-    localStorage.setItem('omni_templates', JSON.stringify(templates));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('omni_templates', JSON.stringify(templates));
+      } catch {
+        // Ignore quota errors
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [templates]);
 
-  const addPersona = (p: Persona) => setPersonas(prev => [...prev, p]);
-  const updatePersona = (p: Persona) => setPersonas(prev => prev.map(ext => ext.id === p.id ? p : ext));
-  const deletePersona = (id: string) => setPersonas(prev => prev.filter(p => p.id !== id));
-  const addHistoryRecord = (r: GenerationRecord) => setHistory(prev => [r, ...prev]);
-  const rateHistoryRecord = (id: string, rating: number) => {
+  const addPersona = useCallback((p: Persona) => setPersonas(prev => [...prev, p]), []);
+  const updatePersona = useCallback((p: Persona) => setPersonas(prev => prev.map(ext => ext.id === p.id ? p : ext)), []);
+  const deletePersona = useCallback((id: string) => setPersonas(prev => prev.filter(p => p.id !== id)), []);
+  const addHistoryRecord = useCallback((r: GenerationRecord) => setHistory(prev => [r, ...prev]), []);
+  const rateHistoryRecord = useCallback((id: string, rating: number) => {
     setHistory(prev => prev.map(item => (item.id === id ? { ...item, rating } : item)));
-  };
+  }, []);
 
   const addTemplate = (t: Partial<PromptTemplate>) => {
     setTemplates(prev => [t, ...prev]);
@@ -1200,8 +1221,46 @@ export const PersonaProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return svgStr;
   };
 
+  const providerValue = useMemo(
+    () => ({
+      personas,
+      activePersonaId,
+      history,
+      templates,
+      governanceAuditLog,
+      addPersona,
+      updatePersona,
+      deletePersona,
+      setActivePersonaId,
+      addHistoryRecord,
+      rateHistoryRecord,
+      addTemplate,
+      updateTemplate,
+      deleteTemplate,
+      recordGovernanceAuditEvent,
+      exportData,
+      importData,
+      resetTemplatesToDefault,
+      generatePersonaAvatar,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      personas,
+      activePersonaId,
+      history,
+      templates,
+      governanceAuditLog,
+      addPersona,
+      updatePersona,
+      deletePersona,
+      addHistoryRecord,
+      rateHistoryRecord,
+      recordGovernanceAuditEvent,
+    ]
+  );
+
   return (
-    <PersonaContext.Provider value={{ personas, activePersonaId, history, templates, governanceAuditLog, addPersona, updatePersona, deletePersona, setActivePersonaId, addHistoryRecord, rateHistoryRecord, addTemplate, updateTemplate, deleteTemplate, recordGovernanceAuditEvent, exportData, importData, resetTemplatesToDefault, generatePersonaAvatar }}>
+    <PersonaContext.Provider value={providerValue}>
       {children}
     </PersonaContext.Provider>
   );
