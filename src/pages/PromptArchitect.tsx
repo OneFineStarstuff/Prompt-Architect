@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import * as Diff from 'diff';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { PersonaManager } from '../components/ui/PersonaManager';
 import { PromptAnalysisComponent } from '../components/ui/PromptAnalysisComponent';
@@ -114,7 +115,10 @@ import { ChainOfThoughtBuilder } from '../components/ui/ChainOfThoughtBuilder';
 import { DynamicTemplateBuilder } from '../components/ui/DynamicTemplateBuilder';
 import { TemplateMetadataSchemaEditor } from '../components/ui/TemplateMetadataSchemaEditor';
 import { EncryptedSubmissionExportCard } from '../components/ui/EncryptedSubmissionExportCard';
-import { AutomatedComplianceReviewPanel } from '../components/ui/AutomatedComplianceReviewPanel';
+import {
+  AutomatedComplianceReviewPanel,
+  ComplianceReviewSummary,
+} from '../components/ui/AutomatedComplianceReviewPanel';
 import { CryptographicSealBadge } from '../components/ui/CryptographicSealBadge';
 import { lintPromptTemplate } from '../utils/promptLinter';
 import { usePersonas } from '../contexts/PersonaContext';
@@ -604,6 +608,9 @@ export const PromptArchitect: React.FC = () => {
   const [idbEdits, setIdbEdits] = useState<IndexedDbPromptEdit[]>([]);
   const [showIdbRollbackDrawer, setShowIdbRollbackDrawer] = useState<boolean>(false);
   const [idbFilterCurrentTemplate, setIdbFilterCurrentTemplate] = useState<boolean>(false);
+  const [idbDiffEditId, setIdbDiffEditId] = useState<string | null>(null);
+  const [lastAiReviewGate, setLastAiReviewGate] = useState<ComplianceReviewSummary | null>(null);
+  const [allowBlockedOscalOverride, setAllowBlockedOscalOverride] = useState<boolean>(false);
   const idbBaselineInitializedRef = React.useRef<boolean>(false);
 
   // Automated Live OPA-Rego Validation Hook State (EU-AI-ACT, DORA, GDPR, NIS2, SEC-17A-4, NIST/ISO)
@@ -770,7 +777,14 @@ export const PromptArchitect: React.FC = () => {
   }, [currentBranch]);
 
   React.useEffect(() => {
-    localStorage.setItem('omni_prompt_branch_drafts', JSON.stringify(branchDrafts));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('omni_prompt_branch_drafts', JSON.stringify(branchDrafts));
+      } catch {
+        // Ignore quota errors in restricted preview sessions
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [branchDrafts]);
 
   const handleSwitchBranch = (targetBranch: string) => {
@@ -947,7 +961,14 @@ export const PromptArchitect: React.FC = () => {
   });
 
   React.useEffect(() => {
-    localStorage.setItem('omni_prompt_versions', JSON.stringify(versions));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('omni_prompt_versions', JSON.stringify(versions));
+      } catch {
+        // Ignore quota errors in restricted preview sessions
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [versions]);
 
   // Preserve previous prompt text automatically when modifying or replacing an existing prompt
@@ -1332,7 +1353,14 @@ export const PromptArchitect: React.FC = () => {
   const [activeReviewer, setActiveReviewer] = useState<string>('Lead Governance Engineer');
 
   React.useEffect(() => {
-    localStorage.setItem('omni_prompt_inline_annotations', JSON.stringify(inlineAnnotations));
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem('omni_prompt_inline_annotations', JSON.stringify(inlineAnnotations));
+      } catch {
+        // Ignore quota errors in restricted preview sessions
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
   }, [inlineAnnotations]);
 
   const flaggedLineMap = React.useMemo<Record<number, LineRegoViolationHint[]>>(() => {
@@ -2215,10 +2243,33 @@ export const PromptArchitect: React.FC = () => {
     }
   };
 
+  const isAiReviewFresh =
+    lastAiReviewGate !== null && lastAiReviewGate.promptSnapshot.trim() === promptText.trim();
+  const isOscalBlockedByReview =
+    isAiReviewFresh && lastAiReviewGate?.verdict === 'BLOCKED' && !allowBlockedOscalOverride;
+
   const handleOneClickRegulatorOscalPackage = async () => {
     if (isExportingOscalPackage) return;
+    if (isOscalBlockedByReview) {
+      addToast(
+        'OSCAL export blocked by pre-deploy AI review. Remediate flagged phrasing or check the logged override.',
+        'warning'
+      );
+      return;
+    }
     setIsExportingOscalPackage(true);
     try {
+      if (isAiReviewFresh && lastAiReviewGate?.verdict === 'BLOCKED' && allowBlockedOscalOverride) {
+        void recordGovernanceAuditEvent({
+          eventType: 'REGULATORY_DEPLOYMENT',
+          actor: activePersona?.name || 'Lead Prompt Architect',
+          targetId: resolvedActiveTemplate?.id || 'active-draft',
+          targetName: resolvedActiveTemplate?.name || 'Active Draft',
+          jurisdictions: activeRegulatoryJurisdictions,
+          summary: `Authorized override applied to export OSCAL bundle despite BLOCKED AI compliance review (score ${lastAiReviewGate.score}/100, ${lastAiReviewGate.findingsCount} finding(s)).`,
+          metadata: { overrideType: 'PRE_DEPLOY_AI_REVIEW_BLOCKED_OVERRIDE', score: lastAiReviewGate.score },
+        });
+      }
       const activeName =
         activeTemplateMeta?.name ||
         resolvedActiveTemplate?.name ||
@@ -2974,13 +3025,19 @@ export const PromptArchitect: React.FC = () => {
 
         {/* Tier 1: 6 Focused Primary Workspace Groups */}
         <div className="bg-slate-900 border border-slate-800 rounded-xl p-1.5 space-y-1.5">
-          <div className="flex flex-wrap items-center gap-1">
+          <div
+            className="flex flex-wrap items-center gap-1"
+            role="tablist"
+            aria-label="PromptArchitect workspace groups"
+          >
             {PROMPT_WORKSPACE_GROUPS.map((group) => {
               const isGroupActive = activeWorkspaceGroup === group.id;
               return (
                 <button
                   key={group.id}
                   type="button"
+                  role="tab"
+                  aria-selected={isGroupActive}
                   onClick={() => {
                     if (!group.tabs.includes(activeTab)) {
                       setActiveTab(group.defaultTab);
@@ -3007,7 +3064,7 @@ export const PromptArchitect: React.FC = () => {
 
           {/* Tier 2: Contextual Sub-Tabs for the Active Group */}
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 px-1">
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Workspace sub-views">
               {activeWorkspaceGroup === 'author' && (
                 <>
                   <button
@@ -4474,6 +4531,40 @@ export const PromptArchitect: React.FC = () => {
                     </span>
                   </div>
                 )}
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {!lastAiReviewGate ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono border border-slate-700 bg-slate-950 text-slate-300">
+                      AI Gate: Not Run Yet
+                    </span>
+                  ) : !isAiReviewFresh ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono border border-amber-500/40 bg-amber-950/40 text-amber-300">
+                      AI Gate: Stale (Prompt Edited — Re-Run Recommended)
+                    </span>
+                  ) : lastAiReviewGate.verdict === 'APPROVED' ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-emerald-500/40 bg-emerald-950/40 text-emerald-300">
+                      AI Gate: APPROVED · {lastAiReviewGate.score}/100
+                    </span>
+                  ) : lastAiReviewGate.verdict === 'BLOCKED' ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-rose-500/40 bg-rose-950/40 text-rose-300">
+                      AI Gate: BLOCKED · {lastAiReviewGate.score}/100 ({lastAiReviewGate.findingsCount} findings)
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-amber-500/40 bg-amber-950/40 text-amber-300">
+                      AI Gate: REVIEW REQUIRED · {lastAiReviewGate.score}/100
+                    </span>
+                  )}
+                  {isAiReviewFresh && lastAiReviewGate?.verdict === 'BLOCKED' && (
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-mono text-rose-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={allowBlockedOscalOverride}
+                        onChange={(e) => setAllowBlockedOscalOverride(e.target.checked)}
+                        className="rounded border-rose-600 bg-slate-950 text-rose-500 focus:ring-0"
+                      />
+                      <span>Authorized Override (Logged)</span>
+                    </label>
+                  )}
+                </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
@@ -4487,15 +4578,21 @@ export const PromptArchitect: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleOneClickRegulatorOscalPackage()}
-                  disabled={isExportingOscalPackage}
-                  className="px-4 py-2.5 rounded-lg text-xs font-mono font-bold flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white shadow-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                  disabled={isExportingOscalPackage || isOscalBlockedByReview}
+                  className="px-4 py-2.5 rounded-lg text-xs font-mono font-bold flex items-center gap-2 bg-gradient-to-r from-emerald-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white shadow-lg transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isExportingOscalPackage ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : (
                     <PackageCheck className="w-4 h-4" />
                   )}
-                  <span>{isExportingOscalPackage ? 'Compiling Package...' : 'Download Regulator OSCAL ZIP'}</span>
+                  <span>
+                    {isExportingOscalPackage
+                      ? 'Compiling Package...'
+                      : isOscalBlockedByReview
+                      ? 'Blocked by AI Review'
+                      : 'Download Regulator OSCAL ZIP'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -4803,6 +4900,10 @@ export const PromptArchitect: React.FC = () => {
               onApplyRewrite={(updated, reason) => {
                 applyPromptWithBackup(updated, reason);
                 addToast(reason, 'success');
+              }}
+              onReviewComplete={(summary) => {
+                setLastAiReviewGate(summary);
+                setAllowBlockedOscalOverride(false);
               }}
             />
           </div>
@@ -5459,78 +5560,130 @@ export const PromptArchitect: React.FC = () => {
                         No IndexedDB edits recorded yet. Start typing in the editor to persist automatic snapshots.
                       </div>
                     ) : (
-                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
+                      <div className="max-h-64 overflow-y-auto space-y-1.5 pr-1">
                         {visibleIdbEdits.map((edit) => {
                           const isCurrent = edit.content.trim() === promptText.trim();
+                          const isDiffOpen = idbDiffEditId === edit.id;
+                          const diffParts = isDiffOpen
+                            ? Diff.diffLines(edit.content, promptText)
+                            : [];
                           return (
                             <div
                               key={edit.id}
-                              className={`p-2 rounded-lg border flex items-center justify-between gap-3 text-[11px] font-mono ${
+                              className={`p-2 rounded-lg border space-y-2 text-[11px] font-mono ${
                                 isCurrent
                                   ? 'bg-emerald-950/20 border-emerald-800/70'
                                   : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
                               }`}
                             >
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-2 flex-wrap">
-                                  <span className="text-cyan-300 font-bold truncate max-w-[180px]">
-                                    {edit.templateName}
-                                  </span>
-                                  <span className="px-1.5 py-0.2 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-400">
-                                    {edit.branch}
-                                  </span>
-                                  <span className="text-slate-400 tabular-nums text-[10px]">
-                                    {new Date(edit.timestamp).toLocaleString()}
-                                  </span>
-                                  <span
-                                    className={`text-[10px] font-bold tabular-nums ${
-                                      edit.safetyScore >= 85
-                                        ? 'text-emerald-400'
-                                        : edit.safetyScore >= 70
-                                        ? 'text-amber-400'
-                                        : 'text-rose-400'
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="min-w-0 flex-1 space-y-0.5">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-cyan-300 font-bold truncate max-w-[180px]">
+                                      {edit.templateName}
+                                    </span>
+                                    <span className="px-1.5 py-0.2 rounded bg-slate-950 border border-slate-800 text-[10px] text-slate-400">
+                                      {edit.branch}
+                                    </span>
+                                    <span className="text-slate-400 tabular-nums text-[10px]">
+                                      {new Date(edit.timestamp).toLocaleString()}
+                                    </span>
+                                    <span
+                                      className={`text-[10px] font-bold tabular-nums ${
+                                        edit.safetyScore >= 85
+                                          ? 'text-emerald-400'
+                                          : edit.safetyScore >= 70
+                                          ? 'text-amber-400'
+                                          : 'text-rose-400'
+                                      }`}
+                                    >
+                                      Safety {edit.safetyScore}/100
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 tabular-nums">
+                                      {edit.charCount} chars · ~{edit.tokenEstimate} tok
+                                    </span>
+                                    {isCurrent && (
+                                      <span className="px-1.5 py-0.2 rounded bg-emerald-900/60 text-emerald-300 text-[10px] font-bold">
+                                        ACTIVE IN EDITOR
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-slate-400 truncate text-[10px]">
+                                    <span className="text-indigo-300">[{edit.editReason}]</span>{' '}
+                                    {edit.content.replace(/\s+/g, ' ').slice(0, 120)}
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={isCurrent}
+                                    onClick={() => setIdbDiffEditId(isDiffOpen ? null : edit.id)}
+                                    aria-label={`Compare snapshot from ${new Date(edit.timestamp).toLocaleString()} against active editor`}
+                                    className={`px-2 py-1 rounded border text-[10px] font-bold cursor-pointer transition-colors disabled:opacity-40 ${
+                                      isDiffOpen
+                                        ? 'bg-indigo-600 border-indigo-500 text-white'
+                                        : 'bg-slate-900 hover:bg-slate-800 border-slate-700 text-indigo-300'
                                     }`}
                                   >
-                                    Safety {edit.safetyScore}/100
-                                  </span>
-                                  <span className="text-[10px] text-slate-500 tabular-nums">
-                                    {edit.charCount} chars · ~{edit.tokenEstimate} tok
-                                  </span>
-                                  {isCurrent && (
-                                    <span className="px-1.5 py-0.2 rounded bg-emerald-900/60 text-emerald-300 text-[10px] font-bold">
-                                      ACTIVE IN EDITOR
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-slate-400 truncate text-[10px]">
-                                  <span className="text-indigo-300">[{edit.editReason}]</span>{' '}
-                                  {edit.content.replace(/\s+/g, ' ').slice(0, 120)}
+                                    {isDiffOpen ? 'Hide Diff' : 'Diff'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isCurrent}
+                                    onClick={() => void handleRollbackToIdbEdit(edit)}
+                                    className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                    <span>Rollback</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void deletePromptEditFromIndexedDb(edit.id).then(async () => {
+                                        setIdbEdits(await listPromptEditsFromIndexedDb(80));
+                                        if (idbDiffEditId === edit.id) setIdbDiffEditId(null);
+                                      });
+                                    }}
+                                    className="p-1 rounded bg-slate-900 hover:bg-rose-950/70 text-slate-500 hover:text-rose-300 border border-slate-800 cursor-pointer"
+                                    title="Delete snapshot from IndexedDB"
+                                    aria-label="Delete snapshot from IndexedDB"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <button
-                                  type="button"
-                                  disabled={isCurrent}
-                                  onClick={() => void handleRollbackToIdbEdit(edit)}
-                                  className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                                >
-                                  <RotateCcw className="w-3 h-3" />
-                                  <span>Rollback</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    void deletePromptEditFromIndexedDb(edit.id).then(async () => {
-                                      setIdbEdits(await listPromptEditsFromIndexedDb(80));
-                                    });
-                                  }}
-                                  className="p-1 rounded bg-slate-900 hover:bg-rose-950/70 text-slate-500 hover:text-rose-300 border border-slate-800 cursor-pointer"
-                                  title="Delete snapshot from IndexedDB"
-                                >
-                                  <Trash2 className="w-3 h-3" />
-                                </button>
-                              </div>
+                              {isDiffOpen && (
+                                <div className="rounded-lg border border-indigo-800/60 bg-slate-950 overflow-hidden">
+                                  <div className="px-2.5 py-1 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-[10px] text-slate-400">
+                                    <span>
+                                      Snapshot ({edit.charCount} chars) → Active Editor ({promptText.length} chars)
+                                    </span>
+                                    <span className="flex items-center gap-2">
+                                      <span className="text-rose-300">- Snapshot only</span>
+                                      <span className="text-emerald-300">+ Editor only</span>
+                                    </span>
+                                  </div>
+                                  <pre className="p-2 max-h-40 overflow-y-auto text-[10px] leading-relaxed whitespace-pre-wrap">
+                                    {diffParts.map((part, idx) => (
+                                      <span
+                                        key={idx}
+                                        className={
+                                          part.added
+                                            ? 'block bg-emerald-950/60 text-emerald-200 px-1'
+                                            : part.removed
+                                            ? 'block bg-rose-950/60 text-rose-200 px-1 line-through opacity-85'
+                                            : 'block text-slate-400 px-1'
+                                        }
+                                      >
+                                        {part.added ? '+ ' : part.removed ? '- ' : '  '}
+                                        {part.value.replace(/\n$/, '')}
+                                      </span>
+                                    ))}
+                                  </pre>
+                                </div>
+                              )}
                             </div>
                           );
                         })}

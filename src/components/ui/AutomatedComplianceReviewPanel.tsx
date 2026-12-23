@@ -35,11 +35,21 @@ interface ReviewResponse {
   reviewedAtUTC: string;
 }
 
+export interface ComplianceReviewSummary {
+  verdict: 'APPROVED' | 'REVIEW_REQUIRED' | 'BLOCKED';
+  score: number;
+  mode: 'live-gemini' | 'fallback-simulated';
+  reviewedAtUTC: string;
+  findingsCount: number;
+  promptSnapshot: string;
+}
+
 interface AutomatedComplianceReviewPanelProps {
   promptContent: string;
   templateName?: string;
   jurisdictions?: string[];
   onApplyRewrite: (updatedPrompt: string, reason: string) => void;
+  onReviewComplete?: (summary: ComplianceReviewSummary) => void;
 }
 
 export const AutomatedComplianceReviewPanel: React.FC<AutomatedComplianceReviewPanelProps> = ({
@@ -47,6 +57,7 @@ export const AutomatedComplianceReviewPanel: React.FC<AutomatedComplianceReviewP
   templateName = 'Active Draft',
   jurisdictions = ['EU-AI-ACT', 'DORA', 'NIST-AI-RMF'],
   onApplyRewrite,
+  onReviewComplete,
 }) => {
   const [isReviewing, setIsReviewing] = useState(false);
   const [result, setResult] = useState<ReviewResponse | null>(null);
@@ -74,6 +85,14 @@ export const AutomatedComplianceReviewPanel: React.FC<AutomatedComplianceReviewP
       }
       const data = (await resp.json()) as ReviewResponse;
       setResult(data);
+      onReviewComplete?.({
+        verdict: data.verdict,
+        score: data.score,
+        mode: data.mode,
+        reviewedAtUTC: data.reviewedAtUTC,
+        findingsCount: data.findings.length,
+        promptSnapshot: promptContent,
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to execute compliance review.');
     } finally {
