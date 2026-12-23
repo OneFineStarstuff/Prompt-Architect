@@ -21,11 +21,58 @@ async function startServer() {
   
   app.use(cors());
   app.use(express.json({ limit: "2mb" }));
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
+
+  // Lightweight per-IP rate limiter for mutating /api/* routes
+  const apiRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const RATE_LIMIT_WINDOW_MS = 60_000;
+  const RATE_LIMIT_MAX_REQUESTS = 60;
+  app.use("/api", (req, res, next) => {
+    if (req.method === "GET" && req.path === "/health") return next();
+    const clientIp = req.ip || req.socket.remoteAddress || "unknown";
+    const now = Date.now();
+    const bucket = apiRateBuckets.get(clientIp);
+    if (!bucket || now >= bucket.resetAt) {
+      apiRateBuckets.set(clientIp, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+      return next();
+    }
+    bucket.count += 1;
+    if (bucket.count > RATE_LIMIT_MAX_REQUESTS) {
+      res.setHeader("Retry-After", String(Math.ceil((bucket.resetAt - now) / 1000)));
+      return res.status(429).json({ error: "Too many API requests. Please retry shortly." });
+    }
+    next();
+  });
 
   const server = http.createServer(app);
   const io = new Server(server, {
     cors: { origin: "*" }
   });
+
+  const emitAuditStreamEvent = (event: {
+    category: "PROVENANCE" | "COMPLIANCE" | "ATTESTATION" | "GATE";
+    severity: "NOMINAL" | "ELEVATED" | "CRITICAL";
+    eventType: string;
+    source: string;
+    actor: string;
+    summary: string;
+    digest?: string;
+  }) => {
+    const id = `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const digest =
+      event.digest ||
+      `sha256-${Buffer.from(`${id}|${event.eventType}|${event.source}`).toString("hex").slice(0, 24)}`;
+    io.emit("audit_log_stream", {
+      id,
+      timestampUTC: new Date().toISOString(),
+      ...event,
+      digest,
+    });
+  };
 
   // API routes FIRST
   app.get("/api/health", (req, res) => {
@@ -1288,14 +1335,27 @@ Format your response as 4 concise regulatory intelligence items using this exact
         return;
       }
 
+      const finalVerdict = ["APPROVED", "REVIEW_REQUIRED", "BLOCKED"].includes(parsed.verdict)
+        ? parsed.verdict
+        : "REVIEW_REQUIRED";
+      const finalScore = Number.isFinite(Number(parsed.score))
+        ? Math.max(0, Math.min(100, Math.round(Number(parsed.score))))
+        : 75;
+      emitAuditStreamEvent({
+        category: "GATE",
+        severity: finalVerdict === "BLOCKED" ? "CRITICAL" : finalVerdict === "REVIEW_REQUIRED" ? "ELEVATED" : "NOMINAL",
+        eventType: "AI_COMPLIANCE_REVIEW",
+        source: String(templateName),
+        actor: "gemini-compliance-gate",
+        summary: `Pre-deploy AI review finished: ${finalVerdict} (score ${finalScore}/100, ${parsed.findings.length} finding(s)).`,
+      });
+
       res.json({
         mode: "live-gemini" as const,
         modelUsed: "gemini-3.5-flash-lite",
         templateName,
-        verdict: ["APPROVED", "REVIEW_REQUIRED", "BLOCKED"].includes(parsed.verdict)
-          ? parsed.verdict
-          : "REVIEW_REQUIRED",
-        score: Number.isFinite(Number(parsed.score)) ? Math.max(0, Math.min(100, Math.round(Number(parsed.score)))) : 75,
+        verdict: finalVerdict,
+        score: finalScore,
         summary: String(parsed.summary || "AI compliance review completed."),
         findings: parsed.findings.slice(0, 12).map((f: Record<string, unknown>, i: number) => ({
           id: String(f.id || `ai-finding-${i}`),
@@ -1311,7 +1371,16 @@ Format your response as 4 concise regulatory intelligence items using this exact
       });
     } catch (error: unknown) {
       const reason = error instanceof Error ? error.message.slice(0, 120) : "Upstream AI review error";
-      res.json(buildDeterministicReview(reason));
+      const fallback = buildDeterministicReview(reason);
+      emitAuditStreamEvent({
+        category: "GATE",
+        severity: fallback.verdict === "BLOCKED" ? "CRITICAL" : fallback.verdict === "REVIEW_REQUIRED" ? "ELEVATED" : "NOMINAL",
+        eventType: "AI_COMPLIANCE_REVIEW_FALLBACK",
+        source: String(templateName),
+        actor: "rule-based-fallback-gate",
+        summary: `Rule-based fallback review finished: ${fallback.verdict} (score ${fallback.score}/100, ${fallback.findings.length} finding(s)).`,
+      });
+      res.json(fallback);
     }
   });
 
@@ -1522,9 +1591,42 @@ Format your response as 4 concise regulatory intelligence items using this exact
       socket.emit("telemetry_stream", updates);
     }, 2000);
 
+    // Periodic Live Provenance & Compliance Audit Log Stream (simulated mesh checks)
+    const auditSamples: Array<{
+      category: "PROVENANCE" | "COMPLIANCE" | "ATTESTATION" | "GATE";
+      severity: "NOMINAL" | "ELEVATED" | "CRITICAL";
+      eventType: string;
+      source: string;
+      summary: string;
+    }> = [
+      { category: "ATTESTATION", severity: "NOMINAL", eventType: "TEE_PCR_MATCH", source: "enclave-eu-west-1", summary: "Hardware quote PCR0–PCR7 verified nominal against golden manifest." },
+      { category: "PROVENANCE", severity: "NOMINAL", eventType: "WORM_CHAIN_APPEND", source: "pqc-worm-ledger", summary: "Appended signed governance checkpoint to hash-chained ledger segment." },
+      { category: "COMPLIANCE", severity: "NOMINAL", eventType: "OPAREGO_POLICY_PASS", source: "eu-ai-act-art14", summary: "Evaluated active prompt policies across 5 constitutional invariants: PASS." },
+      { category: "GATE", severity: "ELEVATED", eventType: "DRIFT_THRESHOLD_WATCH", source: "gsri-watchdog", summary: "Detected minor prompt drift variance (+0.6%); monitoring escalation window." },
+      { category: "PROVENANCE", severity: "NOMINAL", eventType: "OSCAL_DIGEST_SEALED", source: "submission-packager", summary: "Canonical SHA-256 package seal recorded for supervisory archive." },
+    ];
+    let auditIdx = 0;
+    const auditInterval = setInterval(() => {
+      const sample = auditSamples[auditIdx % auditSamples.length];
+      auditIdx += 1;
+      const id = `evt-${Date.now()}-${auditIdx}`;
+      socket.emit("audit_log_stream", {
+        id,
+        timestampUTC: new Date().toISOString(),
+        category: sample.category,
+        severity: sample.severity,
+        eventType: sample.eventType,
+        source: sample.source,
+        actor: "sentinel-mesh-watcher",
+        summary: sample.summary,
+        digest: `sha256-${Buffer.from(`${id}|${sample.eventType}`).toString("hex").slice(0, 24)}`,
+      });
+    }, 4500);
+
     socket.on("disconnect", () => {
       console.log("Client disconnected:", socket.id);
       clearInterval(interval);
+      clearInterval(auditInterval);
       joinedWorkspaceRooms.forEach((roomId) => {
         const room = workspaceRooms.get(roomId);
         if (room) {

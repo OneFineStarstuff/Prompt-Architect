@@ -22,7 +22,12 @@ import {
   Check,
 } from 'lucide-react';
 import { exportFormalTechnicalReportPDF } from '../utils/reportExporter';
-import { exportGovernanceReportDossierPDF } from '../utils/governanceReportPdfExporter';
+import {
+  exportGovernanceReportDossierPDF,
+  computeGovernanceReportDigest,
+  RegulatorySignatureBlock,
+} from '../utils/governanceReportPdfExporter';
+import { CryptographicSealBadge } from '../components/ui/CryptographicSealBadge';
 import { useToast } from '../components/ui/Toast';
 import { useGovernance } from '../contexts/GovernanceContext';
 import { ContinuousMonitoringLoopsPanel } from '../components/common/ContinuousMonitoringLoopsPanel';
@@ -327,6 +332,30 @@ export const GovernanceReportPage: React.FC = () => {
   const [isExporting, setIsExporting] = useState(false);
   const [showTaggedDossier, setShowTaggedDossier] = useState(false);
   const [copiedTaggedXml, setCopiedTaggedXml] = useState(false);
+  const [showPdfOptions, setShowPdfOptions] = useState(false);
+  const [watermarkText, setWatermarkText] = useState('CONFIDENTIAL · REGULATOR REVIEW');
+  const [watermarkOpacity, setWatermarkOpacity] = useState(0.12);
+  const [lastPdfSeal, setLastPdfSeal] = useState<string | null>(null);
+  const [signatureBlocks, setSignatureBlocks] = useState<RegulatorySignatureBlock[]>([
+    {
+      role: 'Lead AI Governance Architect',
+      signerName: 'Dr. A. Vance, CISSP-ISSAP',
+      organization: 'Sentinel Enterprise Mesh',
+      jurisdiction: 'Global',
+    },
+    {
+      role: 'Chief AI Safety & Compliance Officer',
+      signerName: 'M. El-Amin, Esq.',
+      organization: 'Regulatory Affairs Office',
+      jurisdiction: 'EU AI Act / DORA',
+    },
+    {
+      role: 'Supervisory College Joint Observer',
+      signerName: 'H. Lindqvist, CISA',
+      organization: 'Independent Audit College',
+      jurisdiction: 'NIST / ISO 42001',
+    },
+  ]);
   const { addToast } = useToast();
   const { liveRiskIndices, computeMode } = useGovernance();
 
@@ -417,24 +446,32 @@ export const GovernanceReportPage: React.FC = () => {
     addToast('Downloaded <title>/<abstract>/<content> regulator-ready dossier (.xml).', 'success');
   };
 
-  const handleDownloadPDF = (fullDossier = true) => {
+  const handleDownloadPDF = async (fullDossier = true) => {
     setIsExporting(true);
-    addToast('Generating regulator-ready technical dossier across all control domains...', 'info');
+    addToast('Generating watermarked regulator-ready technical dossier...', 'info');
     try {
       if (fullDossier) {
+        const digest = await computeGovernanceReportDigest(
+          `${activeTab}|${selectedHorizon}|${watermarkText}|${JSON.stringify(signatureBlocks)}`
+        );
         const filename = exportGovernanceReportDossierPDF({
           includeAllDomains: true,
           selectedModule: activeTab,
+          watermarkText,
+          watermarkOpacity,
+          signatureBlocks,
+          canonicalDigest: digest,
         });
+        setLastPdfSeal(digest);
         logComplianceInteraction({
           page: 'GovernanceReport',
           action: 'EXPORT_REGULATOR_DOSSIER_PDF',
           target: filename || activeTab,
-          actor: 'Report Viewer',
-          details: `Exported multi-page PDF dossier from tab "${activeTab}".`,
+          actor: signatureBlocks[0]?.signerName || 'Report Viewer',
+          details: `Exported watermarked multi-page PDF dossier from tab "${activeTab}" (SHA-256 ${digest.slice(0, 12)}…).`,
         });
         addToast(
-          'Regulator-ready technical dossier (All Control Domains 01–10) exported successfully.',
+          'Watermarked regulator dossier PDF with signature blocks and SHA-256 seal exported.',
           'success'
         );
       } else {
@@ -502,7 +539,20 @@ export const GovernanceReportPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => handleDownloadPDF(false)}
+              onClick={() => setShowPdfOptions((prev) => !prev)}
+              className={`px-3.5 py-2 rounded-lg font-bold text-xs flex items-center gap-1.5 border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                showPdfOptions
+                  ? 'bg-amber-600 border-amber-500 text-white'
+                  : 'bg-slate-800 hover:bg-slate-700 text-amber-200 border-slate-700'
+              }`}
+              title="Configure custom diagonal PDF watermark and regulatory signature blocks"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              <span>Watermark &amp; Signatures</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDownloadPDF(false)}
               disabled={isExporting}
               className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 border border-slate-700 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               title="Download concise technical report summary"
@@ -512,7 +562,7 @@ export const GovernanceReportPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => handleDownloadPDF(true)}
+              onClick={() => void handleDownloadPDF(true)}
               disabled={isExporting}
               className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
               title="Generate full multi-page regulator-ready technical dossier across all 10 GIEN Control Domains"
@@ -522,6 +572,106 @@ export const GovernanceReportPage: React.FC = () => {
             </button>
           </div>
         </div>
+
+        {/* Custom PDF Watermark & Regulatory Signature Block Configurator */}
+        {showPdfOptions && (
+          <div className="mt-5 rounded-xl border border-amber-700/50 bg-slate-950/90 p-4 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs font-mono font-bold text-amber-300 uppercase tracking-wider">
+                PDF Export Options — Custom Watermark &amp; Regulatory Signature Blocks
+              </div>
+              {lastPdfSeal && (
+                <CryptographicSealBadge digest={lastPdfSeal} algorithm="SHA-256" label="Last PDF Seal" compact />
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="md:col-span-2 space-y-1">
+                <label className="text-[11px] font-mono text-slate-400 block">
+                  Diagonal Watermark Text (stamped across all pages)
+                </label>
+                <input
+                  type="text"
+                  value={watermarkText}
+                  onChange={(e) => setWatermarkText(e.target.value)}
+                  placeholder="e.g., CONFIDENTIAL · EU AI ACT AUDIT"
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-mono text-slate-100 focus:border-amber-400 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-mono text-slate-400 flex items-center justify-between">
+                  <span>Watermark Opacity</span>
+                  <span className="text-cyan-300 tabular-nums">{Math.round(watermarkOpacity * 100)}%</span>
+                </label>
+                <input
+                  type="range"
+                  min={0.05}
+                  max={0.25}
+                  step={0.01}
+                  value={watermarkOpacity}
+                  onChange={(e) => setWatermarkOpacity(Number(e.target.value))}
+                  className="w-full accent-amber-400 mt-1.5 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {signatureBlocks.map((sig, idx) => (
+                <div key={idx} className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 space-y-1.5">
+                  <div className="text-[10px] font-mono text-cyan-400 uppercase font-bold">
+                    Signature Block #{idx + 1}
+                  </div>
+                  <input
+                    type="text"
+                    value={sig.signerName}
+                    onChange={(e) =>
+                      setSignatureBlocks((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, signerName: e.target.value } : item))
+                      )
+                    }
+                    placeholder="Signer name"
+                    className="w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-100"
+                  />
+                  <input
+                    type="text"
+                    value={sig.role}
+                    onChange={(e) =>
+                      setSignatureBlocks((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, role: e.target.value } : item))
+                      )
+                    }
+                    placeholder="Role / Title"
+                    className="w-full rounded border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-slate-300"
+                  />
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={sig.organization || ''}
+                      onChange={(e) =>
+                        setSignatureBlocks((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, organization: e.target.value } : item))
+                        )
+                      }
+                      placeholder="Organization"
+                      className="rounded border border-slate-800 bg-slate-950 px-2 py-1 text-[10px] text-slate-400"
+                    />
+                    <input
+                      type="text"
+                      value={sig.jurisdiction || ''}
+                      onChange={(e) =>
+                        setSignatureBlocks((prev) =>
+                          prev.map((item, i) => (i === idx ? { ...item, jurisdiction: e.target.value } : item))
+                        )
+                      }
+                      placeholder="Jurisdiction"
+                      className="rounded border border-slate-800 bg-slate-950 px-2 py-1 text-[10px] text-slate-400"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Tab Navigation */}
         <div className="flex flex-wrap gap-2 mt-6 pt-5 border-t border-slate-800">

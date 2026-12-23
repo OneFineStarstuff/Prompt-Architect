@@ -167,9 +167,132 @@ export const RiskThresholdConfigPanel: React.FC<RiskThresholdConfigPanelProps> =
         </div>
       </div>
 
-      {/* Expandable 12-Index Threshold Configuration Grid */}
+      {/* Expandable Threshold Configuration */}
       {isExpanded && (
         <div className="space-y-4 pt-3 border-t border-gray-800 animate-in fade-in duration-150">
+          {/* Dedicated p(doom) & G-SRI Regulator Trigger Limit Controls */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {(['p_doom', 'g_sri'] as const).map((priorityId) => {
+              const def = RISK_INDICES_DATA.find((i) => i.id === priorityId);
+              if (!def) return null;
+              const live = liveRiskIndices.find((l) => l.id === priorityId) || def;
+              const activeVal = Number(draftValues[priorityId] ?? live.threshold);
+              const isBreached = live.status === 'CRITICAL';
+              const minVal = priorityId === 'p_doom' ? 0.0000001 : 0.005;
+              const maxVal = priorityId === 'p_doom' ? 0.000005 : 0.12;
+              const stepVal = priorityId === 'p_doom' ? 0.00000005 : 0.001;
+              return (
+                <div
+                  key={priorityId}
+                  className={`rounded-xl border p-3.5 space-y-2.5 font-mono ${
+                    isBreached
+                      ? 'border-rose-500/60 bg-rose-950/30'
+                      : 'border-cyan-800/60 bg-slate-950/90'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-bold text-cyan-300">
+                          {def.symbol} Dedicated Trigger Limit
+                        </span>
+                        <StatusBadge status={live.status} size="sm" />
+                      </div>
+                      <span className="text-[10px] font-sans text-gray-400">
+                        {priorityId === 'p_doom'
+                          ? 'Catastrophic containment ceiling — engages emergency circuit alerts'
+                          : 'Global systemic risk composite trigger for macro-prudential escalation'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-gray-200 tabular-nums shrink-0">
+                      Live:{' '}
+                      <strong className={isBreached ? 'text-rose-300' : 'text-emerald-300'}>
+                        {live.currentValue < 0.0001 && live.currentValue > 0
+                          ? live.currentValue.toExponential(2)
+                          : live.currentValue}
+                      </strong>
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-3">
+                    <input
+                      type="range"
+                      aria-label={`${def.symbol} custom trigger limit slider`}
+                      min={minVal}
+                      max={maxVal}
+                      step={stepVal}
+                      value={Number.isFinite(activeVal) ? Math.min(maxVal, Math.max(minVal, activeVal)) : def.threshold}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setDraftValues((prev) => ({ ...prev, [priorityId]: next }));
+                        const parsed = Number(next);
+                        if (Number.isFinite(parsed) && parsed >= 0) {
+                          updateCustomIndexThreshold(priorityId, parsed);
+                        }
+                      }}
+                      className="flex-1 accent-cyan-400 cursor-pointer"
+                    />
+                    <input
+                      type="number"
+                      aria-label={`${def.symbol} custom trigger limit value`}
+                      step="any"
+                      min="0"
+                      value={draftValues[priorityId] ?? String(live.threshold)}
+                      onChange={(e) =>
+                        setDraftValues((prev) => ({ ...prev, [priorityId]: e.target.value }))
+                      }
+                      className="w-28 px-2 py-1 rounded bg-gray-900 border border-gray-700 text-xs text-gray-100 tabular-nums focus:border-cyan-400 focus:outline-hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleApplySingle(priorityId)}
+                      className="px-2.5 py-1 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[10px] font-bold cursor-pointer"
+                    >
+                      Apply
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-gray-400">
+                    <span>
+                      Presets:
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {(priorityId === 'p_doom'
+                        ? [
+                            { label: 'Strict', value: 0.0000003 },
+                            { label: 'Standard', value: def.threshold },
+                            { label: 'Advisory', value: 0.0000025 },
+                          ]
+                        : [
+                            { label: 'Strict', value: 0.025 },
+                            { label: 'Standard', value: def.threshold },
+                            { label: 'Advisory', value: 0.075 },
+                          ]
+                      ).map((preset) => (
+                        <button
+                          key={preset.label}
+                          type="button"
+                          onClick={() => {
+                            setDraftValues((prev) => ({
+                              ...prev,
+                              [priorityId]: String(preset.value),
+                            }));
+                            updateCustomIndexThreshold(priorityId, preset.value);
+                            setSaveNotice(`Applied ${preset.label} preset for ${def.symbol} (${preset.value})`);
+                            setTimeout(() => setSaveNotice(null), 3500);
+                          }}
+                          className="px-2 py-0.5 rounded border border-gray-700 bg-gray-900 hover:bg-gray-800 text-gray-200 cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
             {RISK_INDICES_DATA.map((defaultItem) => {
               const liveItem =
