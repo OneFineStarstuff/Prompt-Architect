@@ -36,6 +36,8 @@ import { RealTimeRiskAlertLog } from '../components/common/RealTimeRiskAlertLog'
 import { AlertSystem } from '../components/common/AlertSystem';
 import { GlobalComplianceHeatmap } from '../components/common/GlobalComplianceHeatmap';
 import { FairnessHeatmap } from '../components/common/FairnessHeatmap';
+import { LiveComplianceRiskHeatmap } from '../components/common/LiveComplianceRiskHeatmap';
+import { WebSocketAuditLogStream } from '../components/common/WebSocketAuditLogStream';
 import { RegulatoryAssistantPanel } from '../components/common/RegulatoryAssistantPanel';
 import { GlobalRegulatoryNewsFeed } from '../components/common/GlobalRegulatoryNewsFeed';
 import { ControlDomainForceGraph } from '../components/common/ControlDomainForceGraph';
@@ -255,6 +257,12 @@ export const DashboardPage: React.FC = () => {
 
       {/* INDEXEDDB PLANETARY MESH OFFLINE CACHE LAYER */}
       <IndexedDbBriefingCacheBar />
+
+      {/* REAL-TIME INTERACTIVE COMPLIANCE RISK HEATMAP */}
+      <LiveComplianceRiskHeatmap />
+
+      {/* REAL-TIME WEBSOCKET AUDIT LOG STREAM */}
+      <WebSocketAuditLogStream />
 
       {/* TIER 1: EXECUTIVE SUMMARY PANEL (ALWAYS VISIBLE) */}
       <section className="space-y-4">
